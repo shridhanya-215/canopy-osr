@@ -1,0 +1,28 @@
+Create a rigorous scientific instruction-and-reasoning dataset for an Open-Set Multimodal Biodiversity Discovery & Ecological Intelligence platform operating in tropical and montane forest ecosystems (such as the Western Ghats / Nilgiris shola-grassland and evergreen canopies).
+
+Each entry must have:
+1. "prompt": A structured JSON observation packet containing:
+   - acoustic_evidence (can be null if audio is missing): snr_db, bio_signal_prob (0-1), overlapping_sources_count, top_3_known_species_probs, mahalanobis_ood_distance (0-15), spectral_summary (frequency range in kHz, harmonic/pulsed structure, or abiotic artefacts like rain, wind, or machinery).
+   - visual_evidence (can be null if camera-trap is missing): blur_score, occlusion_ratio (0-1), animal_count, top_3_known_species_probs, mahalanobis_ood_distance (0-15), visual_notes (e.g., nocturnal IR eye-shine, blurred wingtip, empty trigger, foliage glare).
+   - ecological_context: elevation_m, habitat_type, diel_phase (dawn, day, dusk, night), weather, season, temperature_c.
+   - candidate_cluster_stats (for unfamiliar patterns): cluster_recurrence_count, distinct_sites_count, cross_modal_cooccurrence (boolean).
+   - taxonomic_reference_priors: brief habitat, elevation range, and diel activity facts for the top candidate known species.
+
+2. "completion": A concise step-by-step scientific reasoning trace followed by a strict JSON verdict with these exact 7 keys:
+   - decision_state: strictly one of ["KNOWN_SPECIES", "POTENTIALLY_UNFAMILIAR_BIOLOGICAL", "ENVIRONMENTAL_NOISE_ARTEFACT", "AMBIGUOUS_LOW_CONFIDENCE"].
+   - assigned_species: species name ONLY when decision_state is "KNOWN_SPECIES"; MUST be null in all other three states (never forcefully classify unknown observations into a predefined species).
+   - modality_conflict_analysis: how acoustic, visual, and ecological evidence agree, conflict, or compensate when one modality is missing (null).
+   - ecological_plausibility_check: whether candidate predictions fit the elevation, habitat, weather, and diel phase, flagging implausible sightings or range shifts.
+   - calibrated_confidence: float between 0.0 and 1.0 calibrated downward under noise, blur, occlusion, missing sensors, or modality conflict.
+   - scientific_investigation_priority: integer 0-100 (highest for recurring, high-SNR, cross-modally corroborated unfamiliar biological patterns or ecologically anomalous sightings; <= 15 for environmental noise).
+   - field_scientist_explanation: evidence-cited explanation and a concrete next verification action for field biologists.
+
+Ensure balanced coverage across all 8 scenarios:
+(1) Clean multimodal known species (birds, amphibians, primates, ungulates, felids, insects);
+(2) Overlapping vocalisations and multiple animals in one observation;
+(3) Missing acoustic modality (image-only) and missing visual modality (audio-only);
+(4) Direct cross-modal conflicts (e.g., audio predicts nocturnal bird while blurry image predicts diurnal mammal, or prediction conflicts with elevation/habitat);
+(5) Unfamiliar biological patterns (high bio_signal_prob >= 0.70, high Mahalanobis OOD distance > 6.5, recurring across sites) strictly labeled POTENTIALLY_UNFAMILIAR_BIOLOGICAL with assigned_species=null;
+(6) Environmental noise and false triggers (monsoon rain, wind gusts, engine/generator hum, lens condensation, moving branches) labeled ENVIRONMENTAL_NOISE_ARTEFACT;
+(7) Severe degradation (SNR < 2 dB, heavy blur, >75% occlusion) labeled AMBIGUOUS_LOW_CONFIDENCE instead of guessing;
+(8) Ecological anomalies (known species detected outside its normal elevation, season, or diel niche, prioritized for investigation).

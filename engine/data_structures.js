@@ -1,0 +1,166 @@
+/**
+ * CanopyOSR — Core Data Structures & Western Ghats / Nilgiris Taxonomic Priors
+ * Aligns with Ooty Hacks 2026 Mission 02 (Beyond the Canopy)
+ */
+
+const DecisionState = Object.freeze({
+  KNOWN_SPECIES: 'KNOWN_SPECIES',
+  POTENTIALLY_UNFAMILIAR_BIOLOGICAL: 'POTENTIALLY_UNFAMILIAR_BIOLOGICAL',
+  ENVIRONMENTAL_NOISE_ARTEFACT: 'ENVIRONMENTAL_NOISE_ARTEFACT',
+  AMBIGUOUS_LOW_CONFIDENCE: 'AMBIGUOUS_LOW_CONFIDENCE',
+});
+
+/**
+ * Known Species Reference Taxonomy + Ecological Priors + 2D/4D Latent Prototypes
+ * Represents real Western Ghats / Nilgiris fauna for scientific authenticity.
+ */
+const SPECIES_TAXONOMY = [
+  {
+    id: 'sp_nilgiri_laughingthrush',
+    commonName: 'Nilgiri Laughingthrush',
+    scientificName: 'Montecincla cachinnans',
+    taxonGroup: 'Aves',
+    iucnStatus: 'Endangered',
+    elevationRange: [1200, 2600],
+    habitats: ['shola_montane', 'montane_edge', 'evergreen_canopy'],
+    dielPhases: ['dawn', 'day', 'dusk'],
+    peakFreqKhz: [2.4, 5.1],
+    callPattern: 'melodic_chatter',
+    prototype: [0.82, 0.64, 0.78, 0.25], // [freq_norm, harmonicity, pulse_rate, visual_size]
+    variance: [0.06, 0.05, 0.07, 0.06],
+    umapCenter: [-4.2, 3.6],
+    color: '#34d399',
+  },
+  {
+    id: 'sp_lion_tailed_macaque',
+    commonName: 'Lion-tailed Macaque',
+    scientificName: 'Macaca silenus',
+    taxonGroup: 'Mammalia',
+    iucnStatus: 'Endangered',
+    elevationRange: [400, 1800],
+    habitats: ['evergreen_canopy', 'shola_montane'],
+    dielPhases: ['dawn', 'day'],
+    peakFreqKhz: [0.8, 3.2],
+    callPattern: 'whoop_bark',
+    prototype: [0.35, 0.42, 0.30, 0.82],
+    variance: [0.07, 0.06, 0.06, 0.05],
+    umapCenter: [-5.1, -2.4],
+    color: '#60a5fa',
+  },
+  {
+    id: 'sp_malabar_whistling_thrush',
+    commonName: 'Malabar Whistling Thrush',
+    scientificName: 'Myophonus horsfieldii',
+    taxonGroup: 'Aves',
+    iucnStatus: 'Least Concern',
+    elevationRange: [300, 2200],
+    habitats: ['riparian_stream', 'evergreen_canopy', 'shola_montane'],
+    dielPhases: ['dawn', 'dusk', 'day'],
+    peakFreqKhz: [1.8, 4.6],
+    callPattern: 'human_whistle',
+    prototype: [0.68, 0.88, 0.48, 0.32],
+    variance: [0.05, 0.04, 0.06, 0.05],
+    umapCenter: [-1.4, 4.8],
+    color: '#2dd4bf',
+  },
+  {
+    id: 'sp_nilgiri_tahr',
+    commonName: 'Nilgiri Tahr',
+    scientificName: 'Nilgiritragus hylocrius',
+    taxonGroup: 'Mammalia',
+    iucnStatus: 'Endangered',
+    elevationRange: [1200, 2650],
+    habitats: ['montane_grassland', 'shola_montane', 'rocky_escarpment'],
+    dielPhases: ['dawn', 'day', 'dusk'],
+    peakFreqKhz: [0.5, 1.9],
+    callPattern: 'alarm_snort',
+    prototype: [0.22, 0.30, 0.18, 0.94],
+    variance: [0.06, 0.07, 0.05, 0.04],
+    umapCenter: [-2.2, -4.6],
+    color: '#a78bfa',
+  },
+  {
+    id: 'sp_brown_wood_owl',
+    commonName: 'Brown Wood Owl',
+    scientificName: 'Strix leptogrammica',
+    taxonGroup: 'Aves',
+    iucnStatus: 'Least Concern',
+    elevationRange: [600, 2400],
+    habitats: ['evergreen_canopy', 'shola_montane', 'moist_deciduous'],
+    dielPhases: ['night', 'dusk'],
+    peakFreqKhz: [0.35, 1.1],
+    callPattern: 'low_hoot',
+    prototype: [0.18, 0.79, 0.22, 0.56],
+    variance: [0.04, 0.05, 0.05, 0.06],
+    umapCenter: [2.4, 3.8],
+    color: '#fbbf24',
+  },
+  {
+    id: 'sp_nilgiri_bush_frog',
+    commonName: 'Nilgiri Bush Frog',
+    scientificName: 'Raorchestes tinniens',
+    taxonGroup: 'Amphibia',
+    iucnStatus: 'Vulnerable',
+    elevationRange: [1500, 2550],
+    habitats: ['shola_montane', 'riparian_stream', 'montane_edge'],
+    dielPhases: ['dusk', 'night'],
+    peakFreqKhz: [3.1, 4.5],
+    callPattern: 'metallic_tink',
+    prototype: [0.74, 0.72, 0.85, 0.12],
+    variance: [0.05, 0.06, 0.05, 0.04],
+    umapCenter: [3.8, 1.2],
+    color: '#4ade80',
+  },
+  {
+    id: 'sp_indian_leopard',
+    commonName: 'Indian Leopard',
+    scientificName: 'Panthera pardus fusca',
+    taxonGroup: 'Mammalia',
+    iucnStatus: 'Vulnerable',
+    elevationRange: [200, 2500],
+    habitats: ['moist_deciduous', 'shola_montane', 'montane_edge', 'evergreen_canopy'],
+    dielPhases: ['night', 'dusk', 'dawn'],
+    peakFreqKhz: [0.25, 0.95],
+    callPattern: 'sawing_raspy_call',
+    prototype: [0.16, 0.28, 0.34, 0.96],
+    variance: [0.06, 0.06, 0.07, 0.04],
+    umapCenter: [1.6, -4.4],
+    color: '#fb923c',
+  },
+  {
+    id: 'sp_nilgiri_flycatcher',
+    commonName: 'Nilgiri Flycatcher',
+    scientificName: 'Eumyias albicaudatus',
+    taxonGroup: 'Aves',
+    iucnStatus: 'Near Threatened',
+    elevationRange: [1100, 2450],
+    habitats: ['shola_montane', 'evergreen_canopy'],
+    dielPhases: ['dawn', 'day'],
+    peakFreqKhz: [3.6, 6.2],
+    callPattern: 'thin_trill',
+    prototype: [0.89, 0.84, 0.66, 0.18],
+    variance: [0.05, 0.05, 0.06, 0.04],
+    umapCenter: [-0.2, 1.9],
+    color: '#38bdf8',
+  },
+];
+
+const MONITORING_SITES = [
+  { id: 'SITE-SHOLA-01', name: 'Doddabetta Upper Shola', lat: 11.4012, lon: 76.7358, elevationM: 2420, habitat: 'shola_montane' },
+  { id: 'SITE-MUKUR-02', name: 'Mukurthi Ridge Escarpment', lat: 11.2785, lon: 76.5324, elevationM: 2290, habitat: 'montane_grassland' },
+  { id: 'SITE-AVALA-03', name: 'Avalanche Riparian Basin', lat: 11.3018, lon: 76.5921, elevationM: 2010, habitat: 'riparian_stream' },
+  { id: 'SITE-SILEN-04', name: 'Silent Valley Buffer Canopy', lat: 11.1245, lon: 76.4452, elevationM: 1480, habitat: 'evergreen_canopy' },
+  { id: 'SITE-MUDUM-05', name: 'Mudumalai Foothill Corridor', lat: 11.5891, lon: 76.5642, elevationM: 940, habitat: 'moist_deciduous' },
+  { id: 'SITE-CAIRN-06', name: 'Cairn Hill Montane Edge', lat: 11.3842, lon: 76.6789, elevationM: 2150, habitat: 'montane_edge' },
+];
+
+const TAXONOMY_MAP = Object.fromEntries(SPECIES_TAXONOMY.map((s) => [s.id, s]));
+const SITE_MAP = Object.fromEntries(MONITORING_SITES.map((s) => [s.id, s]));
+
+module.exports = {
+  DecisionState,
+  SPECIES_TAXONOMY,
+  MONITORING_SITES,
+  TAXONOMY_MAP,
+  SITE_MAP,
+};

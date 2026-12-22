@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CanopyOSR — Beyond the Canopy | Multimodal Biodiversity Discovery</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- TOP NAVIGATION & MISSION BAR -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+          <rect x="1.5" y="1.5" width="25" height="25" rx="6" stroke="#34d399" stroke-width="1.6" fill="#0d261e"/>
+          <path d="M7 19L12.5 9.5L16.5 15.5L19 12L22 19H7Z" stroke="#eab308" stroke-width="1.6" stroke-linejoin="round"/>
+          <circle cx="19.5" cy="8.5" r="2" fill="#34d399"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">CANOPY<span class="accent">OSR</span> <span class="badge-mission">MISSION 02</span></div>
+        <div class="brand-sub">Multimodal Biodiversity Discovery &amp; Open-Set Species Recognition · Nilgiris</div>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" role="tablist">
+      <button class="nav-tab active" data-tab="workbench" role="tab">Discovery &amp; Multimodal Lab</button>
+      <button class="nav-tab" data-tab="clusters" role="tab">Unknown Clusters &amp; Enrollment</button>
+      <button class="nav-tab" data-tab="ecology" role="tab">Ecological Intelligence</button>
+      <button class="nav-tab" data-tab="benchmarks" role="tab">ML Benchmarks &amp; Audit</button>
+      <button class="nav-tab" data-tab="architecture" role="tab">Data Structures &amp; Math</button>
+    </nav>
+
+    <div class="topbar-actions">
+      <button id="btnPhase2" class="btn btn-gold" title="Simulate the mid-hackathon Phase 2 dataset update">
+        <span class="dot-pulse"></span> Load Phase 2 Update
+      </button>
+      <a id="btnExportJsonl" class="btn btn-outline" href="/api/export/jsonl" download>
+        Export JSONL
+      </a>
+    </div>
+  </header>
+
+  <!-- GLOBAL KPI & THRESHOLD CONTROL STRIP -->
+  <section class="telemetry-strip">
+    <div class="kpi-grid" id="kpiGrid">
+      <div class="kpi-card">
+        <span class="kpi-label">Observations</span>
+        <span class="kpi-value" id="kpiTotal">—</span>
+        <span class="kpi-sub" id="kpiPhaseLabel">Phase 1 Active</span>
+      </div>
+      <div class="kpi-card kpi-known">
+        <span class="kpi-label">Known Species</span>
+        <span class="kpi-value" id="kpiKnown">—</span>
+        <span class="kpi-sub">In-distribution verified</span>
+      </div>
+      <div class="kpi-card kpi-unfamiliar">
+        <span class="kpi-label">Unfamiliar Bio</span>
+        <span class="kpi-value" id="kpiUnfamiliar">—</span>
+        <span class="kpi-sub">Abstained (No forced class)</span>
+      </div>
+      <div class="kpi-card kpi-noise">
+        <span class="kpi-label">Noise Filtered</span>
+        <span class="kpi-value" id="kpiNoise">—</span>
+        <span class="kpi-sub">Abiotic / false triggers</span>
+      </div>
+      <div class="kpi-card kpi-ambiguous">
+        <span class="kpi-label">Ambiguous / Conflict</span>
+        <span class="kpi-value" id="kpiAmbiguous">—</span>
+        <span class="kpi-sub">Flagged for review</span>
+      </div>
+      <div class="kpi-card kpi-clusters">
+        <span class="kpi-label">Novelty Clusters</span>
+        <span class="kpi-value" id="kpiClusters">—</span>
+        <span class="kpi-sub" id="kpiCrossModal">Cross-modal corroborated</span>
+      </div>
+    </div>
+
+    <div class="threshold-box">
+      <div class="threshold-header">
+        <label for="oodSlider">Mahalanobis OOD Gate (&tau;)</label>
+        <span class="mono-pill" id="oodValue">5.6</span>
+      </div>
+      <input type="range" id="oodSlider" min="3.2" max="9.0" step="0.2" value="5.6" />
+      <div class="threshold-hint">Live recalibration of 4-way OSR boundary &amp; HDBSCAN novelty discovery</div>
+    </div>
+  </section>
+
+  <!-- MAIN CONTENT VIEWS -->
+  <main class="main-container">
+
+    <!-- ==================== TAB 1: WORKBENCH ==================== -->
+    <section id="tab-workbench" class="tab-panel active">
+      <div class="workbench-grid">
+
+        <!-- LEFT: PRIORITY OBSERVATION QUEUE + CUSTOM UPLOAD -->
+        <aside class="panel queue-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Observation Triage Queue</h2>
+              <p class="panel-sub">Ranked by Scientific Investigation Priority Score (SIPS)</p>
+            </div>
+            <button id="btnOpenUpload" class="btn btn-sm btn-emerald">+ Test Own File</button>
+          </div>
+
+          <div class="filter-pills" id="stateFilters">
+            <button class="pill active" data-filter="ALL">All</button>
+            <button class="pill" data-filter="POTENTIALLY_UNFAMILIAR_BIOLOGICAL">Unfamiliar</button>
+            <button class="pill" data-filter="KNOWN_SPECIES">Known</button>
+            <button class="pill" data-filter="AMBIGUOUS_LOW_CONFIDENCE">Ambiguous</button>
+            <button class="pill" data-filter="ENVIRONMENTAL_NOISE_ARTEFACT">Noise</button>
+          </div>
+
+          <!-- Hidden Custom Upload Drawer -->
+          <div id="uploadDrawer" class="upload-drawer hidden">
+            <div class="upload-head">
+              <strong>Live Multimodal File Inference</strong>
+              <button id="btnCloseUpload" class="icon-btn">&times;</button>
+            </div>
+            <p class="small-note">Upload a real wildlife audio clip (`.wav`/`.mp3`) and/or camera-trap image (`.jpg`/`.png`). Our browser DSP computes real FFT spectral features &amp; blur sharpness and runs the full OSR + Adaption triage pipeline live.</p>
+            <div class="upload-fields">
+              <label class="file-label">
+                <span>Acoustic Audio (.wav / .mp3)</span>
+                <input type="file" id="uploadAudioInput" accept="audio/*" />
+              </label>
+              <label class="file-label">
+                <span>Camera-Trap Image (.jpg / .png)</span>
+                <input type="file" id="uploadImageInput" accept="image/*" />
+              </label>
+              <div class="upload-row-2">
+                <label>Site Elevation (m)
+                  <input type="number" id="uploadElev" value="2250" min="200" max="2700" />
+                </label>
+                <label>Diel Phase
+                  <select id="uploadDiel">
+                    <option value="night">Night</option>
+                    <option value="dawn">Dawn</option>
+                    <option value="day">Day</option>
+                    <option value="dusk">Dusk</option>
+                  </select>
+                </label>
+              </div>
+              <button id="btnRunUploadInference" class="btn btn-emerald btn-full">Run Live OSR Inference</button>
+            </div>
+          </div>
+
+          <div class="queue-list" id="observationList"></div>
+        </aside>
+
+        <!-- RIGHT: DEEP MULTIMODAL INSPECTOR -->
+        <div class="inspector-col">
+
+          <!-- DECISION HEADER & STRESS-TEST CONTROLS -->
+          <div class="panel decision-hero" id="decisionHero">
+            <div class="hero-top">
+              <div>
+                <div class="hero-meta" id="obsMetaLine">OBS-2026-006 · Doddabetta Upper Shola · 2,420 m</div>
+                <h1 id="obsTitle">Select an observation</h1>
+              </div>
+              <div class="sips-dial">
+                <span class="sips-label">SIPS PRIORITY</span>
+                <span class="sips-score" id="obsSips">--</span>
+                <span class="sips-max">/ 100</span>
+              </div>
+            </div>
+
+            <div class="verdict-banner" id="verdictBanner">
+              <div class="verdict-left">
+                <span class="state-badge" id="obsStateBadge">—</span>
+                <div class="verdict-species" id="obsSpeciesText">—</div>
+              </div>
+              <div class="verdict-metrics">
+                <div class="mini-metric">
+                  <span>Confidence</span>
+                  <strong id="mConf">--</strong>
+                </div>
+                <div class="mini-metric">
+                  <span>Mahalanobis OOD</span>
+                  <strong id="mOod">--</strong>
+                </div>
+                <div class="mini-metric">
+                  <span>Conflict K</span>
+                  <strong id="mConflict">--</strong>
+                </div>
+                <div class="mini-metric">
+                  <span>Eco Plausibility</span>
+                  <strong id="mEco">--</strong>
+                </div>
+                <div class="mini-metric">
+                  <span>Modality Mode</span>
+                  <strong id="mMode">--</strong>
+                </div>
+              </div>
+            </div>
+
+            <!-- INTERACTIVE MODALITY RESILIENCE & NOISE STRESS TESTER -->
+            <div class="stress-bar">
+              <span class="stress-title">LIVE RESILIENCE STRESS-TEST:</span>
+              <label class="toggle-chip"><input type="checkbox" id="chkDropAudio" /> Drop Audio Sensor</label>
+              <label class="toggle-chip"><input type="checkbox" id="chkDropVisual" /> Drop Camera Trap</label>
+              <label class="toggle-chip"><input type="checkbox" id="chkInjectNoise" /> Inject Monsoon Storm (-10 dB)</label>
+              <label class="toggle-chip"><input type="checkbox" id="chkInjectBlur" /> Inject Heavy Blur &amp; Occlusion</label>
+              <button id="btnResetStress" class="btn btn-xs btn-outline">Reset</button>
+            </div>
+          </div>
+
+          <!-- DUAL SENSOR WORKBENCH: SPECTROGRAM + CAMERA TRAP -->
+          <div class="dual-sensor-grid">
+            <!-- ACOUSTIC SPECTROGRAM PANEL -->
+            <div class="panel sensor-panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Acoustic Signal &amp; Mel-Spectrogram</h3>
+                  <p class="panel-sub" id="audioSubtitle">PCEN Spectrogram · Bio-vs-Noise Gate</p>
+                </div>
+                <div class="sensor-controls">
+                  <button id="btnPlayAudio" class="btn btn-xs btn-emerald">▶ Play Signal</button>
+                  <label class="mini-toggle"><input type="checkbox" id="chkAudioSaliency" checked /> Saliency</label>
+                </div>
+              </div>
+              <div class="canvas-wrap">
+                <canvas id="spectrogramCanvas" width="560" height="230"></canvas>
+              </div>
+              <div class="sensor-stats" id="audioStats"></div>
+            </div>
+
+            <!-- CAMERA-TRAP VISUAL PANEL -->
+            <div class="panel sensor-panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Camera-Trap Visual Inspector</h3>
+                  <p class="panel-sub" id="visualSubtitle">Multi-Animal Detector · Quality Weighting</p>
+                </div>
+                <div class="sensor-controls">
+                  <label class="mini-toggle"><input type="checkbox" id="chkVisualBbox" checked /> Boxes</label>
+                  <label class="mini-toggle"><input type="checkbox" id="chkVisualSaliency" /> Grad-CAM</label>
+                </div>
+              </div>
+              <div class="canvas-wrap">
+                <canvas id="cameraCanvas" width="560" height="230"></canvas>
+              </div>
+              <div class="sensor-stats" id="visualStats"></div>
+            </div>
+          </div>
+
+          <!-- FUSION BREAKDOWN + ADAPTION LABS REASONING TRACE -->
+          <div class="reasoning-grid">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Multimodal Evidence Fusion &amp; Posterior</h3>
+                  <p class="panel-sub">Precision-Weighted Dempster-Shafer + Ecological Prior</p>
+                </div>
+              </div>
+              <div id="fusionBreakdown" class="fusion-content"></div>
+            </div>
+
+            <div class="panel adaption-panel">
+              <div class="panel-head">
+                <div>
+                  <h3>Explainable Ecological Reasoning</h3>
+                  <p class="panel-sub" id="adaptionEngineTag">CanopyOSR Local Edge Reasoning Engine</p>
+                </div>
+                <span class="adaption-pill">XAI TRACE</span>
+              </div>
+              <div id="reasoningSteps" class="reasoning-steps"></div>
+              <details class="json-details">
+                <summary>Inspect Strict JSON Verdict &amp; Prompt Packet</summary>
+                <pre id="verdictJsonPre" class="code-block"></pre>
+              </details>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: UNKNOWN CLUSTERS ==================== -->
+    <section id="tab-clusters" class="tab-panel">
+      <div class="clusters-grid">
+        <div class="panel cluster-map-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Self-Supervised Latent Space &amp; Unknown Biological Clusters</h2>
+              <p class="panel-sub">UMAP + HDBSCAN on Bio-Gated Embeddings · Known Prototypes vs. Unfamiliar Taxa vs. Abiotic Noise</p>
+            </div>
+            <div class="legend-inline">
+              <span><i class="swatch swatch-known"></i> Known Prototype</span>
+              <span><i class="swatch swatch-unfamiliar"></i> Unfamiliar Cluster</span>
+              <span><i class="swatch swatch-noise"></i> Noise Artefact</span>
+              <span><i class="swatch swatch-ambig"></i> Ambiguous</span>
+            </div>
+          </div>
+          <div class="canvas-wrap tall-canvas">
+            <canvas id="umapCanvas" width="840" height="520"></canvas>
+          </div>
+          <div class="umap-caption" id="umapHoverInfo">Hover or click any point on the embedding manifold to inspect its coordinates, Mahalanobis distance, and cluster membership.</div>
+        </div>
+
+        <div class="panel cluster-cards-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Discovered Novelty Clusters</h2>
+              <p class="panel-sub">Cross-Modal Spatio-Temporal Linking + Continual Prototype Enrollment</p>
+            </div>
+            <button id="btnResetEnrolled" class="btn btn-xs btn-outline hidden">Reset Enrolled</button>
+          </div>
+          <div id="enrolledBanner" class="enrolled-banner hidden"></div>
+          <div id="clusterCardList" class="cluster-card-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: ECOLOGICAL INTELLIGENCE ==================== -->
+    <section id="tab-ecology" class="tab-panel">
+      <div class="eco-top-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Nilgiris Elevation &times; Diel Niche Plausibility Map</h2>
+              <p class="panel-sub">Detects climate range-shifts, nocturnal anomalies &amp; unfamiliar altitude clusters across 6 stations</p>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="ecoNicheCanvas" width="760" height="340"></canvas>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>4-Way OSR Triage &amp; Modality Resilience</h2>
+              <p class="panel-sub">System breakdown across full multimodal vs. degraded single-sensor observations</p>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="ecoBreakdownCanvas" width="460" height="340"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Scientific Investigation Priority Ledger</h2>
+            <p class="panel-sub">Actionable expedition queue ordered by SIPS (click any row to open in Multimodal Inspector)</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="priorityTable">
+            <thead>
+              <tr>
+                <th>SIPS</th>
+                <th>ID</th>
+                <th>Decision State</th>
+                <th>Species / Cluster</th>
+                <th>Site &amp; Elevation</th>
+                <th>Modality</th>
+                <th>OOD Dist</th>
+                <th>Eco Plausibility</th>
+                <th>Recommended Field Action</th>
+              </tr>
+            </thead>
+            <tbody id="priorityTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: ML BENCHMARKS & PREPROCESSING AUDIT ==================== -->
+    <section id="tab-benchmarks" class="tab-panel">
+      <div class="bench-kpi-row" id="benchKpiRow">
+        <div class="kpi-card kpi-known">
+          <span class="kpi-label">4-Way OSR Accuracy</span>
+          <span class="kpi-value" id="bAcc">--</span>
+          <span class="kpi-sub">Evaluated live at current &tau;</span>
+        </div>
+        <div class="kpi-card kpi-clusters">
+          <span class="kpi-label">Macro F1 Score</span>
+          <span class="kpi-value" id="bF1">--</span>
+          <span class="kpi-sub">Balanced across all 4 states</span>
+        </div>
+        <div class="kpi-card kpi-unfamiliar">
+          <span class="kpi-label">Unknown OOD AUROC</span>
+          <span class="kpi-value" id="bAuroc">--</span>
+          <span class="kpi-sub">Known vs Unfamiliar separation</span>
+        </div>
+        <div class="kpi-card kpi-known">
+          <span class="kpi-label">Forced-Class Violations</span>
+          <span class="kpi-value" id="bViolations">0</span>
+          <span class="kpi-sub">Strict schema invariant</span>
+        </div>
+        <div class="kpi-card kpi-ambiguous">
+          <span class="kpi-label">Cluster Silhouette</span>
+          <span class="kpi-value" id="bSilhouette">--</span>
+          <span class="kpi-sub">Latent cluster separation</span>
+        </div>
+      </div>
+
+      <div class="eco-top-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Open-Set Novelty ROC Curve (Live Sweep of &tau;)</h2>
+              <p class="panel-sub">Sweeps Mahalanobis OOD threshold across biological observations — slide &tau; above to move active operating point</p>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="rocCanvas" width="660" height="300"></canvas>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Modality Resilience Ablation Benchmark</h2>
+              <p class="panel-sub">Live stress-test dropping sensors &amp; injecting storm noise across the dataset</p>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="ablationCanvas" width="520" height="300"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="arch-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>4&times;4 Open-Set Confusion Matrix &amp; Per-Class Metrics</h2>
+              <p class="panel-sub">Rows = Ground Truth · Columns = Predicted Decision State</p>
+            </div>
+          </div>
+          <div id="confusionMatrixWrap" class="table-wrap"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Data Preprocessing &amp; Integration Audit (Req. 4A)</h2>
+              <p class="panel-sub">Automated cleaning of duplicates, inconsistent taxon labels &amp; missing-sensor preservation</p>
+            </div>
+          </div>
+          <div id="preprocessStats" class="sensor-stats" style="margin-top:0;margin-bottom:10px;"></div>
+          <div id="preprocessLog" class="reasoning-steps"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: DATA STRUCTURES & MATH ==================== -->
+    <section id="tab-architecture" class="tab-panel">
+      <div class="arch-grid">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>End-to-End Open-Set Multimodal Pipeline</h2>
+              <p class="panel-sub">100% self-contained research architecture engineered for Ooty Hacks Mission 02 + Phase 2 readiness</p>
+            </div>
+          </div>
+          <div class="pipeline-flow">
+            <div class="pipe-stage">
+              <div class="pipe-num">01</div>
+              <h4>Preprocessing &amp; Quality Gating</h4>
+              <p>Deduplicates burst triggers, canonicalizes annotations, computes PCEN bio-vs-noise gate &amp; Laplacian blur/occlusion reliability weights.</p>
+            </div>
+            <div class="pipe-stage">
+              <div class="pipe-num">02</div>
+              <h4>Self-Supervised Embeddings</h4>
+              <p>Polyphonic acoustic embeddings + camera-trap visual embeddings projected into L2-normalized latent space.</p>
+            </div>
+            <div class="pipe-stage">
+              <div class="pipe-num">03</div>
+              <h4>Open-Set Recognition (OSR)</h4>
+              <p>Class-conditional Mahalanobis distance + Free-Energy OOD score strictly partitions observations into 4 states without forced softmax.</p>
+            </div>
+            <div class="pipe-stage">
+              <div class="pipe-num">04</div>
+              <h4>Dempster-Shafer Fusion</h4>
+              <p>Quality-weighted belief fusion computes conflict mass <em>K</em>, safely marginalizes missing sensors, and conditions on Nilgiris ecological priors.</p>
+            </div>
+            <div class="pipe-stage">
+              <div class="pipe-num">05</div>
+              <h4>Cross-Modal HDBSCAN Discovery</h4>
+              <p>Clusters bio-verified unknowns and links recurring audio + IR visual anomalies sharing GPS/elevation/diel windows into Candidate Taxa.</p>
+            </div>
+            <div class="pipe-stage highlight-stage">
+              <div class="pipe-num">06</div>
+              <h4>Continual Prototype Enrollment &amp; XAI</h4>
+              <p>Field scientists verify an unknown cluster to enroll its (&mu;, &Sigma;) prototype live — adapting immediately to new taxa without backbone retraining.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Closed-Loop Continual Learning (Unique Differentiator)</h2>
+              <p class="panel-sub">Zero-Retraining Species Discovery → Prototype Enrollment → Live Recognition</p>
+            </div>
+            <span class="adaption-pill">ADAPTIVE OSR</span>
+          </div>
+          <div class="adaption-card-grid">
+            <div class="mini-card">
+              <h4>1. Abstain &amp; Cluster</h4>
+              <p>Unfamiliar fauna passing the bio-gate are never forced into known classes; they form density clusters in UMAP latent space.</p>
+            </div>
+            <div class="mini-card">
+              <h4>2. Cross-Modal Corroboration</h4>
+              <p>Audio + IR camera anomalies co-occurring across elevation &amp; diel windows receive elevated SIPS expedition priority.</p>
+            </div>
+            <div class="mini-card">
+              <h4>3. Live Prototype Enrollment</h4>
+              <p>Click <strong>Enroll as New Taxon</strong> on any cluster in Tab 2 to compute its class centroid (&mu;, &Sigma;) and add it live to the taxonomy store.</p>
+            </div>
+            <div class="mini-card">
+              <h4>4. Phase 2 Distribution Shift</h4>
+              <p>When Phase 2 data drops, newly enrolled prototypes immediately recognize future sightings while isolating fresh unknowns in &lt;100ms.</p>
+            </div>
+          </div>
+          <pre class="code-block">// Live Continual Learning Update (zero neural retraining!)
+mu_new = mean(cluster_embeddings)
+sigma_new = diag_cov(cluster_embeddings) + eps * I
+taxonomy_prototypes.append({ id: new_taxon_id, mu: mu_new, sigma: sigma_new })
+// Subsequent observations within d_M(z, mu_new) &lt; tau automatically classify as KNOWN!</pre>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Strict Pydantic Data Structures (`ml_pipeline/schemas.py`)</h2>
+              <p class="panel-sub">Enforces missing-modality safety &amp; non-forced open-set classification at the schema layer</p>
+            </div>
+          </div>
+          <pre class="code-block">class DecisionState(str, Enum):
+    KNOWN_SPECIES = "KNOWN_SPECIES"
+    POTENTIALLY_UNFAMILIAR_BIOLOGICAL = "POTENTIALLY_UNFAMILIAR_BIOLOGICAL"
+    ENVIRONMENTAL_NOISE_ARTEFACT = "ENVIRONMENTAL_NOISE_ARTEFACT"
+    AMBIGUOUS_LOW_CONFIDENCE = "AMBIGUOUS_LOW_CONFIDENCE"
+
+class ObservationRecord(BaseModel):
+    observation_id: str
+    acoustic: Optional[AcousticEvidence] = None   # Nullable -> audio-missing safe
+    visual: Optional[VisualEvidence] = None       # Nullable -> camera-missing safe
+    context: EcologicalContext
+    modality_conflict_k: float                    # Dempster-Shafer K in [0, 1]
+    ecological_plausibility: float                # P(species | elev, habitat, diel)
+    decision_state: DecisionState
+    assigned_species: Optional[str] = None        # Invariant: None unless KNOWN_SPECIES
+    novelty_cluster_id: Optional[str] = None
+    calibrated_confidence: float
+    scientific_priority_score: float              # SIPS in [0, 100]
+    explanation_trace: str</pre>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Core Mathematical Formulation</h2>
+              <p class="panel-sub">Transparent, auditable equations powering live browser &amp; Python inference</p>
+            </div>
+          </div>
+          <div class="formula-list">
+            <div class="formula-item">
+              <div class="formula-name">Class-Conditional Mahalanobis Distance</div>
+              <code>d_M(z, c) = sqrt( (z - &mu;_c)^T &Sigma;_c^{-1} (z - &mu;_c) )</code>
+              <p>Measures distance from an L2-normalized embedding <code>z</code> to the nearest known species prototype; abstains when <code>min_c d_M &ge; &tau;</code>.</p>
+            </div>
+            <div class="formula-item">
+              <div class="formula-name">Dempster-Shafer Multimodal Conflict Mass</div>
+              <code>K = 1 - &Sigma;_i (p_audio(i) &middot; p_visual(i)) / (max p_audio &middot; max p_visual)</code>
+              <p>Detects cross-modal disagreement (e.g., nocturnal owl vocalisation + fast-moving feline camera frame) and routes to <code>AMBIGUOUS_LOW_CONFIDENCE</code>.</p>
+            </div>
+            <div class="formula-item">
+              <div class="formula-name">Scientific Investigation Priority Score (SIPS)</div>
+              <code>SIPS = 100 &times; (0.35 N_ood + 0.25 R_recur + 0.20 M_cross + 0.20 A_eco)</code>
+              <p>Prioritizes recurring, cross-modally corroborated unfamiliar biological clusters and range-shift anomalies while suppressing noise (&le; 15).</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <span>CanopyOSR · Ooty Hacks 2026 Mission 02 (Beyond the Canopy)</span>
+    <span>Multimodal AI · Bioacoustics · Open-Set Recognition · HDBSCAN Discovery · Continual Prototype Learning</span>
+  </footer>
+
+  <script src="/js/spectrogram.js"></script>
+  <script src="/js/visual_inspector.js"></script>
+  <script src="/js/cluster_viz.js"></script>
+  <script src="/js/eco_charts.js"></script>
+  <script src="/js/eval_charts.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
