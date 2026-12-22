@@ -1,27 +1,53 @@
 /**
- * CanopyOSR — Main Frontend Controller
- * Connects live REST API (/api/state, /api/evaluate) with Interactive Spectrogram,
- * Camera-Trap Inspector, UMAP/HDBSCAN Cluster Map, Ecological Charts & Stress-Test Lab.
+ * CanopyOSR — Airy Visual-First Interactive Controller
  */
 
 (() => {
   const appState = {
     data: null,
+    occData: null,
+    budget: 30,
     selectedObsId: null,
-    activeObsOverride: null, // Holds live stress-tested or uploaded observation
+    activeObsOverride: null,
     filterState: 'ALL',
+    searchQuery: '',
     oodThreshold: 5.6,
-    phase2: false,
+    phase2: true, // Always include full unified observation dataset natively
     selectedClusterId: null,
+    toggles: {
+      audioSaliency: true,
+      visualBbox: true,
+      visualSaliency: false,
+    },
+    chaos: {
+      dropAudio: false,
+      dropVisual: false,
+      injectNoise: false,
+      injectBlur: false,
+    },
   };
 
   const $ = (id) => document.getElementById(id);
 
+  function showToast(msg, variant = '') {
+    const stack = $('toastStack');
+    if (!stack) return;
+    const el = document.createElement('div');
+    el.className = `toast ${variant}`;
+    el.textContent = msg;
+    stack.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.25s ease';
+      setTimeout(() => el.remove(), 260);
+    }, 2800);
+  }
+
   function shortStateLabel(state) {
     switch (state) {
-      case 'KNOWN_SPECIES': return 'KNOWN SPECIES';
+      case 'KNOWN_SPECIES': return 'KNOWN';
       case 'POTENTIALLY_UNFAMILIAR_BIOLOGICAL': return 'UNFAMILIAR BIO';
-      case 'ENVIRONMENTAL_NOISE_ARTEFACT': return 'NOISE ARTEFACT';
+      case 'ENVIRONMENTAL_NOISE_ARTEFACT': return 'NOISE';
       case 'AMBIGUOUS_LOW_CONFIDENCE': return 'AMBIGUOUS';
       default: return state;
     }
@@ -34,21 +60,28 @@
   }
 
   async function fetchPipelineState() {
-    const url = `/api/state?oodThreshold=${appState.oodThreshold}&phase2=${appState.phase2}`;
-    const res = await fetch(url);
+    const [res, occRes] = await Promise.all([
+      fetch(`/api/state?oodThreshold=${appState.oodThreshold}&phase2=${appState.phase2}`),
+      fetch(`/api/occupancy?budget=${appState.budget}&minPerRegion=2`),
+    ]);
     appState.data = await res.json();
-
-    // Update download link to include Phase 2 toggle
+    appState.occData = await occRes.json();
     $('btnExportJsonl').href = `/api/export/jsonl?phase2=${appState.phase2}`;
 
-    // Keep selection or default to highest-SIPS observation
     const exists = appState.data.observations.some((o) => o.observationId === appState.selectedObsId);
     if (!exists && appState.data.observations.length > 0) {
       appState.selectedObsId = appState.data.observations[0].observationId;
     }
     appState.activeObsOverride = null;
-    resetStressCheckboxes();
+    resetChaosState();
     renderAll();
+  }
+
+  async function fetchOccupancyOnly() {
+    const res = await fetch(`/api/occupancy?budget=${appState.budget}&minPerRegion=2`);
+    appState.occData = await res.json();
+    $('btnDlOptSites').href = `/api/export/optimal-sites-csv?budget=${appState.budget}`;
+    renderOccupancyView();
   }
 
   function getSelectedBaseObservation() {
@@ -63,7 +96,28 @@
     return appState.activeObsOverride || getSelectedBaseObservation();
   }
 
-  function renderKPIs() {
+  function getFilteredObservations() {
+    if (!appState.data) return [];
+    const q = (appState.searchQuery || '').trim().toLowerCase();
+    return appState.data.observations.filter((o) => {
+      const stateOk = appState.filterState === 'ALL' || o.computed.decisionState === appState.filterState;
+      if (!stateOk) return false;
+      if (!q) return true;
+      return [
+        o.observationId,
+        o.title,
+        o.context.siteName,
+        String(o.context.elevationM),
+        o.computed.assignedSpeciesName || '',
+        o.computed.noveltyClusterId || '',
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }
+
+  function renderRibbon() {
     const c = appState.data.counts;
     $('kpiTotal').textContent = c.total;
     $('kpiKnown').textContent = c.known;
@@ -71,39 +125,29 @@
     $('kpiNoise').textContent = c.noise;
     $('kpiAmbiguous').textContent = c.ambiguous;
     $('kpiClusters').textContent = c.noveltyClusters;
-    $('kpiCrossModal').textContent = `${c.crossModalClusters} cross-modal corroborated`;
-    $('kpiPhaseLabel').textContent = appState.phase2 ? 'Phase 1 + Phase 2 Live' : 'Phase 1 Baseline';
   }
 
   function renderQueue() {
     const list = $('observationList');
-    const obsList = appState.data.observations.filter(
-      (o) => appState.filterState === 'ALL' || o.computed.decisionState === appState.filterState
-    );
+    const obsList = getFilteredObservations();
+
+    if (obsList.length === 0) {
+      list.innerHTML = '<div style="padding:18px 8px;text-align:center;color:var(--dim);font-size:12px;">No matching observations</div>';
+      return;
+    }
 
     list.innerHTML = obsList
       .map((obs) => {
         const c = obs.computed;
         const selected = obs.observationId === appState.selectedObsId ? 'selected' : '';
-        const modLabel =
-          c.modalityStatus === 'MULTIMODAL_FULL'
-            ? 'AUDIO+CAM'
-            : c.modalityStatus === 'AUDIO_ONLY_DEGRADED'
-            ? 'AUDIO-ONLY'
-            : 'CAM-ONLY';
-        const phaseTag = obs.phase === 2 ? ' · P2' : '';
-
+        const p2 = obs.phase === 2 ? ' · P2' : '';
         return `
-          <div class="obs-item ${selected}" data-id="${obs.observationId}">
+          <div class="obs-item ${selected}" data-id="${obs.observationId}" data-state="${c.decisionState}">
             <div class="obs-item-top">
-              <span class="obs-id">${obs.observationId}${phaseTag}</span>
-              <span class="sips-chip ${sipsClass(c.scientificPriorityScore)}">SIPS ${c.scientificPriorityScore}</span>
+              <span class="obs-id">${obs.observationId}${p2}</span>
+              <span class="sips-chip ${sipsClass(c.scientificPriorityScore)}">${c.scientificPriorityScore}</span>
             </div>
             <div class="obs-item-title">${obs.title}</div>
-            <div class="obs-item-foot">
-              <span class="state-badge st-${c.decisionState}">${shortStateLabel(c.decisionState)}</span>
-              <span class="mod-tag">${modLabel} · ${obs.context.elevationM}m</span>
-            </div>
           </div>
         `;
       })
@@ -113,7 +157,7 @@
       el.addEventListener('click', () => {
         appState.selectedObsId = el.dataset.id;
         appState.activeObsOverride = null;
-        resetStressCheckboxes();
+        resetChaosState();
         renderQueue();
         renderInspector();
       });
@@ -125,90 +169,84 @@
     if (!obs) return;
     const c = obs.computed;
 
-    $('obsMetaLine').textContent = `${obs.observationId} · ${obs.context.siteName} (${obs.context.elevationM}m · ${obs.context.habitatType} · ${obs.context.dielPhase})`;
+    $('obsMetaLine').textContent = `${obs.context.siteName} · ${obs.context.elevationM}m · ${obs.context.dielPhase}`;
     $('obsTitle').textContent = obs.title;
     $('obsSips').textContent = c.scientificPriorityScore;
 
+    const ring = $('sipsRingFg');
+    if (ring) {
+      const circ = 2 * Math.PI * 24;
+      ring.style.strokeDashoffset = (circ * (1 - c.scientificPriorityScore / 100)).toFixed(1);
+      const col = c.scientificPriorityScore >= 70 ? '#fb7185' : c.scientificPriorityScore >= 40 ? '#facc15' : '#34d399';
+      ring.style.stroke = col;
+      $('obsSips').style.color = col;
+    }
+
     const badge = $('obsStateBadge');
     badge.className = `state-badge st-${c.decisionState}`;
-    badge.textContent = c.decisionState;
+    badge.textContent = shortStateLabel(c.decisionState);
 
     if (c.decisionState === 'KNOWN_SPECIES') {
       $('obsSpeciesText').textContent = `${c.assignedSpeciesName} (${c.assignedScientificName})`;
+      $('obsSpeciesText').style.color = '#34d399';
     } else if (c.decisionState === 'POTENTIALLY_UNFAMILIAR_BIOLOGICAL') {
-      $('obsSpeciesText').textContent = `Abstained (assigned_species = null) → Cluster ${c.noveltyClusterId || 'NOVELTY_QUEUE'}`;
+      $('obsSpeciesText').textContent = `Abstained (null) → Cluster ${c.noveltyClusterId || 'NOVEL'}`;
+      $('obsSpeciesText').style.color = '#fb7185';
     } else if (c.decisionState === 'ENVIRONMENTAL_NOISE_ARTEFACT') {
-      $('obsSpeciesText').textContent = 'Filtered Abiotic Interference / False Detection (assigned_species = null)';
+      $('obsSpeciesText').textContent = 'Filtered Abiotic Interference (null)';
+      $('obsSpeciesText').style.color = '#94a3b8';
     } else {
-      $('obsSpeciesText').textContent = 'High Epistemic Uncertainty / Modality Conflict (assigned_species = null)';
+      $('obsSpeciesText').textContent = 'Uncertain / Modality Conflict (null)';
+      $('obsSpeciesText').style.color = '#facc15';
     }
 
     $('mConf').textContent = `${Math.round(c.calibratedConfidence * 100)}%`;
-    $('mOod').textContent = `${c.effectiveOod.toFixed(2)} (τ=${appState.oodThreshold})`;
+    $('mOod').textContent = c.effectiveOod.toFixed(2);
     $('mConflict').textContent = c.conflictK.toFixed(2);
     $('mEco').textContent = `${Math.round(c.ecologicalPlausibility.score * 100)}%`;
-    $('mMode').textContent = c.modalityStatus.replace('_DEGRADED', '');
 
-    // Render Spectrogram & Camera Frame
-    const stressNoise = $('chkInjectNoise').checked;
-    const stressBlur = $('chkInjectBlur').checked;
-
+    // Render canvases
     window.CanopySpectrogram.renderSpectrogram($('spectrogramCanvas'), obs.acoustic, {
-      showSaliency: $('chkAudioSaliency').checked,
-      stressNoise,
+      showSaliency: appState.toggles.audioSaliency,
+      stressNoise: appState.chaos.injectNoise,
     });
 
     window.CanopyVisual.renderCameraFrame($('cameraCanvas'), obs.visual, obs.context, {
-      showBbox: $('chkVisualBbox').checked,
-      showSaliency: $('chkVisualSaliency').checked,
-      stressBlur,
+      showBbox: appState.toggles.visualBbox,
+      showSaliency: appState.toggles.visualSaliency,
+      stressBlur: appState.chaos.injectBlur,
     });
 
-    // Audio Stats
-    if (obs.acoustic && !obs.acoustic.missing) {
-      $('audioSubtitle').textContent = `${obs.acoustic.clipId} · ${obs.acoustic.spectralSummary}`;
-      $('audioStats').innerHTML = `
-        <div class="stat-box"><span>SNR</span><strong>${obs.acoustic.snrDb} dB</strong></div>
-        <div class="stat-box"><span>Bio-Gate Prob</span><strong>${Math.round(obs.acoustic.bioSignalProb * 100)}%</strong></div>
-        <div class="stat-box"><span>Overlap Sources</span><strong>${obs.acoustic.overlappingSourcesCount}</strong></div>
-      `;
-    } else {
-      $('audioSubtitle').textContent = 'No acoustic recording available — resilient single-sensor mode';
-      $('audioStats').innerHTML = `
-        <div class="stat-box"><span>Sensor</span><strong>OFFLINE</strong></div>
-        <div class="stat-box"><span>Audio Weight</span><strong>0.00</strong></div>
-        <div class="stat-box"><span>Fallback</span><strong>Visual + Eco</strong></div>
-      `;
-    }
+    // Crisp compact footer pills
+    $('audioStats').innerHTML =
+      obs.acoustic && !obs.acoustic.missing
+        ? `
+          <div class="vp-pill"><span>SNR</span><strong>${obs.acoustic.snrDb} dB</strong></div>
+          <div class="vp-pill"><span>Bio Gate</span><strong>${Math.round(obs.acoustic.bioSignalProb * 100)}%</strong></div>
+          <div class="vp-pill"><span>Sources</span><strong>${obs.acoustic.overlappingSourcesCount}</strong></div>
+        `
+        : `<div class="vp-pill"><span>Status</span><strong style="color:#facc15">OFFLINE (Marginalized)</strong></div>`;
 
-    // Visual Stats
-    if (obs.visual && !obs.visual.missing) {
-      $('visualSubtitle').textContent = `${obs.visual.imageId} · ${obs.visual.visualNotes}`;
-      $('visualStats').innerHTML = `
-        <div class="stat-box"><span>Sharpness</span><strong>${Math.round(obs.visual.blurScore * 100)}%</strong></div>
-        <div class="stat-box"><span>Occlusion</span><strong>${Math.round(obs.visual.occlusionRatio * 100)}%</strong></div>
-        <div class="stat-box"><span>Animals Detected</span><strong>${obs.visual.animalDetectionsCount}</strong></div>
-      `;
-    } else {
-      $('visualSubtitle').textContent = 'No camera-trap frame available — resilient single-sensor mode';
-      $('visualStats').innerHTML = `
-        <div class="stat-box"><span>Sensor</span><strong>OFFLINE</strong></div>
-        <div class="stat-box"><span>Visual Weight</span><strong>0.00</strong></div>
-        <div class="stat-box"><span>Fallback</span><strong>Audio + Eco</strong></div>
-      `;
-    }
+    $('visualStats').innerHTML =
+      obs.visual && !obs.visual.missing
+        ? `
+          <div class="vp-pill"><span>Sharpness</span><strong>${Math.round(obs.visual.blurScore * 100)}%</strong></div>
+          <div class="vp-pill"><span>Occlusion</span><strong>${Math.round(obs.visual.occlusionRatio * 100)}%</strong></div>
+          <div class="vp-pill"><span>Animals</span><strong>${obs.visual.animalDetectionsCount}</strong></div>
+        `
+        : `<div class="vp-pill"><span>Status</span><strong style="color:#facc15">OFFLINE (Marginalized)</strong></div>`;
 
-    // Fusion Breakdown
+    // Visual Fusion Balance Bars
+    const taxMap = Object.fromEntries(appState.data.taxonomy.map((t) => [t.id, t]));
     const posteriorEntries = Object.entries(c.fusedPosterior || {})
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 4);
-    const taxMap = Object.fromEntries(appState.data.taxonomy.map((t) => [t.id, t]));
+      .slice(0, 3);
 
     let fusionHtml = `
       <div class="fusion-row">
         <div class="fusion-row-head">
-          <span>Precision Modality Weights</span>
-          <strong>Audio ${Math.round(c.modalityWeights.acoustic * 100)}% · Visual ${Math.round(c.modalityWeights.visual * 100)}%</strong>
+          <span>Audio vs Camera Weight</span>
+          <strong>${Math.round(c.modalityWeights.acoustic * 100)}% / ${Math.round(c.modalityWeights.visual * 100)}%</strong>
         </div>
         <div class="bar-track">
           <div class="bar-fill" style="width:${Math.round(c.modalityWeights.acoustic * 100)}%"></div>
@@ -216,8 +254,8 @@
       </div>
       <div class="fusion-row">
         <div class="fusion-row-head">
-          <span>Open-Set Mahalanobis OOD Score (Gate τ=${appState.oodThreshold})</span>
-          <strong>${c.effectiveOod.toFixed(2)} / 10.0</strong>
+          <span>Mahalanobis OOD (Gate &tau;=${appState.oodThreshold})</span>
+          <strong>${c.effectiveOod.toFixed(2)}</strong>
         </div>
         <div class="bar-track">
           <div class="bar-fill ${c.effectiveOod >= appState.oodThreshold ? 'coral' : ''}" style="width:${Math.min(100, c.effectiveOod * 10)}%"></div>
@@ -225,45 +263,30 @@
       </div>
     `;
 
-    if (posteriorEntries.length > 0) {
-      fusionHtml += '<div style="margin-top:10px;font-size:11px;color:#8fb0a1;margin-bottom:6px;">TOP KNOWN-SPECIES POSTERIOR CANDIDATES (NON-FORCED):</div>';
-      posteriorEntries.forEach(([spId, prob]) => {
-        const spName = taxMap[spId]?.commonName || spId;
-        fusionHtml += `
-          <div class="fusion-row">
-            <div class="fusion-row-head">
-              <span>${spName}</span>
-              <strong>${(prob * 100).toFixed(1)}%</strong>
-            </div>
-            <div class="bar-track">
-              <div class="bar-fill ${c.decisionState === 'POTENTIALLY_UNFAMILIAR_BIOLOGICAL' ? 'gold' : ''}" style="width:${Math.min(100, prob * 100)}%"></div>
-            </div>
+    posteriorEntries.forEach(([spId, prob]) => {
+      const spName = taxMap[spId]?.commonName || spId;
+      fusionHtml += `
+        <div class="fusion-row">
+          <div class="fusion-row-head">
+            <span>${spName}</span>
+            <strong>${(prob * 100).toFixed(0)}%</strong>
           </div>
-        `;
-      });
-    } else {
-      fusionHtml += '<p class="panel-sub" style="margin-top:8px;">No biological species hypotheses passed sensor gates.</p>';
-    }
-
-    const ecoAnomaly = c.ecologicalPlausibility.isAnomaly;
-    fusionHtml += `
-      <div class="eco-flag-box ${ecoAnomaly ? 'anomaly' : ''}">
-        <strong>Ecological Plausibility (${Math.round(c.ecologicalPlausibility.score * 100)}%):</strong>
-        ${c.ecologicalPlausibility.flags.join(' · ')}
-      </div>
-    `;
+          <div class="bar-track">
+            <div class="bar-fill ${c.decisionState === 'POTENTIALLY_UNFAMILIAR_BIOLOGICAL' ? 'gold' : ''}" style="width:${Math.min(100, prob * 100)}%"></div>
+          </div>
+        </div>
+      `;
+    });
     $('fusionBreakdown').innerHTML = fusionHtml;
 
-    // Adaption Labs Reasoning Trace
-    $('adaptionEngineTag').textContent = obs.reasoning.engine;
-    $('reasoningSteps').innerHTML = obs.reasoning.reasoningSteps
-      .map((s) => `<div class="r-step">${s}</div>`)
-      .join('');
-    $('verdictJsonPre').textContent = JSON.stringify(
-      { verdict: obs.reasoning.verdictJson, input_packet: obs.reasoning.promptPacket },
-      null,
-      2
-    );
+    // 1-line Field Action Callout
+    const callout = $('fieldActionCallout');
+    callout.textContent = obs.reasoning.verdictJson.field_scientist_explanation;
+    callout.className = `action-callout ${c.ecologicalPlausibility.isAnomaly || c.conflictK >= 0.62 ? 'warn' : ''}`;
+
+    // Collapsible trace + JSON
+    $('reasoningSteps').innerHTML = obs.reasoning.reasoningSteps.map((s) => `<div class="r-step">${s}</div>`).join('');
+    $('verdictJsonPre').textContent = JSON.stringify(obs.reasoning.verdictJson, null, 2);
   }
 
   function renderClustersView() {
@@ -275,9 +298,7 @@
     if (enrolled.length > 0) {
       banner.classList.remove('hidden');
       resetBtn.classList.remove('hidden');
-      banner.innerHTML = `<strong>Continual Learning Active (${enrolled.length} Newly Enrolled Taxon Prototype${enrolled.length > 1 ? 's' : ''}):</strong> ${enrolled
-        .map((e) => `${e.commonName} (from ${e.enrolledFromCluster})`)
-        .join(', ')} — automatically reclassified as KNOWN_SPECIES on the UMAP manifold!`;
+      banner.innerHTML = `<strong>★ Enrolled (${enrolled.length}):</strong> ${enrolled.map((e) => e.commonName).join(', ')}`;
     } else {
       banner.classList.add('hidden');
       resetBtn.classList.add('hidden');
@@ -285,7 +306,7 @@
 
     const list = $('clusterCardList');
     if (appState.data.clusters.length === 0) {
-      list.innerHTML = '<p class="panel-sub">All discovered unknown clusters have been enrolled (or none exceed current &tau;). Click "Reset Enrolled" or load Phase 2 Update to discover new unknown clusters.</p>';
+      list.innerHTML = '<div style="color:var(--dim);font-size:12px;padding:12px 0;">All unknown clusters enrolled! Click "Phase 2 Shift" or "Reset Enrolled".</div>';
       return;
     }
 
@@ -295,24 +316,18 @@
       <div class="cluster-card" data-cluster="${cl.clusterId}">
         <div class="cluster-card-head">
           <span class="cluster-id-tag">${cl.clusterId} · SIPS ${cl.avgPriorityScore}</span>
-          ${cl.crossModalCorroborated ? '<span class="cross-badge">CROSS-MODAL LINKED</span>' : '<span class="mod-tag">SINGLE-MODALITY</span>'}
+          ${cl.crossModalCorroborated ? '<span class="cross-badge">AUDIO + CAM</span>' : '<span class="mini-tag">SINGLE</span>'}
         </div>
-        <div style="font-weight:700;font-size:13px;margin-bottom:4px;">${cl.label}</div>
-        <div class="cluster-meta-grid">
-          <div>Members: <strong>${cl.memberCount}</strong></div>
-          <div>Sites: <strong>${cl.distinctSites.length}</strong></div>
-          <div>Elev: <strong>${cl.avgElevationM}m</strong></div>
-          <div>OOD: <strong>${cl.avgMahalanobisOod}</strong></div>
-          <div>Diel: <strong>${cl.dielPhases.join('/')}</strong></div>
-          <div>Coherence: <strong>${Math.round(cl.biologicalCoherence * 100)}%</strong></div>
+        <div style="font-weight:700;font-size:13px;">${cl.label}</div>
+        <div class="cluster-chips">
+          <span class="mini-tag">${cl.memberCount} obs</span>
+          <span class="mini-tag">${cl.distinctSites.length} sites</span>
+          <span class="mini-tag">${cl.avgElevationM}m</span>
+          <span class="mini-tag">OOD ${cl.avgMahalanobisOod}</span>
         </div>
-        <div class="cluster-action">${cl.recommendedAction}</div>
-        <div class="cluster-enroll-row">
-          <span class="mod-tag">Click card to inspect · Double-click to open</span>
-          <button class="btn btn-xs btn-emerald btn-enroll-cluster" data-cluster="${cl.clusterId}" data-label="${cl.label.replace(/"/g, '&quot;')}">
-            + Enroll as New Taxon Prototype
-          </button>
-        </div>
+        <button class="btn btn-emerald btn-xs btn-full btn-enroll-cluster" data-cluster="${cl.clusterId}" data-label="${cl.label.replace(/"/g, '&quot;')}">
+          ✦ Enroll as New Known Species
+        </button>
       </div>
     `
       )
@@ -322,18 +337,12 @@
       el.addEventListener('click', (e) => {
         if (e.target.closest('.btn-enroll-cluster')) return;
         appState.selectedClusterId = el.dataset.cluster;
-        const cl = appState.data.clusters.find((c) => c.clusterId === appState.selectedClusterId);
         window.CanopyClusterViz.render($('umapCanvas'), appState.data, appState.selectedClusterId);
-        if (cl && cl.memberIds.length) {
-          $('umapHoverInfo').textContent = `Highlighted ${cl.clusterId} (${cl.label}) — Members: ${cl.memberIds.join(', ')}. Double-click to inspect in Multimodal Lab.`;
-        }
       });
       el.addEventListener('dblclick', (e) => {
         if (e.target.closest('.btn-enroll-cluster')) return;
         const cl = appState.data.clusters.find((c) => c.clusterId === el.dataset.cluster);
-        if (cl && cl.memberIds[0]) {
-          jumpToObservation(cl.memberIds[0]);
-        }
+        if (cl?.memberIds[0]) jumpToObservation(cl.memberIds[0]);
       });
     });
 
@@ -354,27 +363,110 @@
           }),
         });
         if (res.ok) {
+          showToast(`Enrolled "${defaultName}" into live Known Species Prototypes!`, 'toast-sky');
           await fetchPipelineState();
         }
       });
     });
   }
 
+  function renderOccupancyView() {
+    const occ = appState.occData;
+    if (!occ) return;
+
+    // 1. 3 Regional Visual Cards (Naive vs Bias-Corrected)
+    const grid = $('regionCardsGrid');
+    grid.innerHTML = occ.regions
+      .map((r) => {
+        const cls =
+          r.diagnosis === 'GENUINE_ECOLOGICAL_LOSS'
+            ? 'diag-loss'
+            : r.diagnosis === 'ILLUSORY_INCREASE_F2_BIAS'
+            ? 'diag-f2'
+            : 'diag-cov';
+        const dTrue = `${r.deltaTrue >= 0 ? '+' : ''}${(r.deltaTrue * 100).toFixed(1)}%`;
+        const dNaive = `${r.deltaNaive >= 0 ? '+' : ''}${(r.deltaNaive * 100).toFixed(1)}%`;
+        return `
+          <div class="region-card">
+            <div class="region-card-head">
+              <span class="region-name">${r.region}</span>
+              <span class="diag-pill ${cls}">${r.badge}</span>
+            </div>
+            <div class="umap-box">
+              <canvas id="regCanvas-${r.region}" width="360" height="155"></canvas>
+            </div>
+            <div class="region-stat-strip">
+              <div class="vp-pill"><span>True Δ</span><strong>${dTrue}</strong></div>
+              <div class="vp-pill"><span>Naive Δ</span><strong style="color:#94a3b8">${dNaive}</strong></div>
+              <div class="vp-pill"><span>F2 / Out</span><strong>${Math.round(r.waves[3].f2Pct)}% / ${Math.round(r.waves[3].outagePct)}%</strong></div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    occ.regions.forEach((r) => {
+      const c = document.getElementById(`regCanvas-${r.region}`);
+      if (c) window.CanopyOccupancyViz.renderRegionTrend(c, r);
+    });
+
+    // 2. Species Divergence Butterfly Chart
+    window.CanopyOccupancyViz.renderSpeciesDivergence($('speciesDivCanvas'), occ.species);
+
+    // 3. Constrained 30-Unit Optimizer
+    const opt = occ.optimizer;
+    $('quotaStrip').innerHTML = `
+      <span class="quota-pill ok">Budget ${opt.totalCost}/${opt.budget}</span>
+      <span class="quota-pill ok">NORTH ${opt.regionCounts.NORTH} (≥2 ✓)</span>
+      <span class="quota-pill ok">CENTRAL ${opt.regionCounts.CENTRAL} (≥2 ✓)</span>
+      <span class="quota-pill ok">SOUTH ${opt.regionCounts.SOUTH} (≥2 ✓)</span>
+      <span class="quota-pill">Value ${opt.totalValue}</span>
+    `;
+    $('optPortfolioTitle').textContent = `Optimal BLIND Verification Portfolio (${opt.selectedSites.length} Sites · ${opt.totalCost}/${opt.budget} Units)`;
+
+    window.CanopyOccupancyViz.renderOptimizerScatter($('optimizerCanvas'), opt);
+
+    $('selectedSitesChips').innerHTML = opt.selectedSites
+      .map(
+        (s) => `
+      <div class="site-pick-card reg-${s.region}">
+        <div class="site-pick-top">
+          <span>${s.siteId}</span>
+          <span style="color:var(--emerald)">Cost ${s.auditCost}</span>
+        </div>
+        <div class="site-pick-sub">${s.region} · Val ${s.verificationValue} · ${s.elevationM}m</div>
+        <div class="site-pick-sub">Info ${s.infoGain} · Loss ${s.lossRisk}</div>
+      </div>
+    `
+      )
+      .join('');
+  }
+
   function renderBenchmarksView() {
     const b = appState.data.benchmarks;
     const audit = appState.data.preprocessingAudit;
+    const occ = appState.occData;
     if (!b) return;
 
-    $('bAcc').textContent = `${b.overallAccuracy}%`;
-    $('bF1').textContent = `${b.macroF1}%`;
+    if (occ) {
+      $('occAuroc').textContent = occ.cvMetrics.auroc.toFixed(3);
+      $('occAcc').textContent = `${occ.cvMetrics.accuracy}%`;
+      $('occBrier').textContent = `-${occ.cvMetrics.brierReductionPct}%`;
+      const a = occ.audit;
+      $('occAuditPills').innerHTML = `
+        <div class="vp-pill"><span>Dups Cut</span><strong>${a.detectorDuplicatesRemoved + a.surveyDuplicatesRemoved + a.habitatDuplicatesRemoved}</strong></div>
+        <div class="vp-pill"><span>Outages Isolated</span><strong>${a.zeroActiveOutagesIsolated}</strong></div>
+        <div class="vp-pill"><span>% / Bool Fixed</span><strong>${a.percentScoresNormalized + a.boolStringsNormalized}</strong></div>
+        <div class="vp-pill"><span>F2 vs F1 FPR</span><strong>${occ.firmwareStats.F2.fpr}% / ${occ.firmwareStats.F1.fpr}%</strong></div>
+      `;
+    }
+
     $('bAuroc').textContent = b.auroc.toFixed(3);
     $('bViolations').textContent = b.forcedViolations;
-    $('bSilhouette').textContent = b.clusterSilhouette.toFixed(3);
 
     window.CanopyEvalCharts.renderRocCurve($('rocCanvas'), b, appState.oodThreshold);
     window.CanopyEvalCharts.renderAblations($('ablationCanvas'), b);
 
-    // 4x4 Confusion Matrix table
     const shortCols = {
       KNOWN_SPECIES: 'KNOWN',
       POTENTIALLY_UNFAMILIAR_BIOLOGICAL: 'UNFAMILIAR',
@@ -382,12 +474,9 @@
       AMBIGUOUS_LOW_CONFIDENCE: 'AMBIGUOUS',
     };
 
-    let html = `<table class="data-table"><thead><tr><th>Ground Truth \\ Pred</th>`;
-    b.statesOrder.forEach((st) => {
-      html += `<th style="text-align:center;">${shortCols[st]}</th>`;
-    });
-    html += `<th>Recall</th><th>F1</th></tr></thead><tbody>`;
-
+    let html = `<table class="data-table"><thead><tr><th>Actual \\ Pred</th>`;
+    b.statesOrder.forEach((st) => (html += `<th style="text-align:center;">${shortCols[st]}</th>`));
+    html += `<th>F1</th></tr></thead><tbody>`;
     b.statesOrder.forEach((gt) => {
       html += `<tr><td><span class="state-badge st-${gt}">${shortCols[gt]}</span></td>`;
       b.statesOrder.forEach((pred) => {
@@ -395,64 +484,24 @@
         const cls = val === 0 ? 'cm-cell-zero' : gt === pred ? 'cm-cell-diag' : 'cm-cell-err';
         html += `<td class="${cls}">${val}</td>`;
       });
-      const pc = b.perClass[gt];
-      html += `<td style="font-family:var(--font-mono);">${pc.recall}%</td><td style="font-family:var(--font-mono);color:var(--emerald);">${pc.f1}%</td></tr>`;
+      html += `<td style="font-family:var(--mono);color:var(--emerald);">${b.perClass[gt].f1}%</td></tr>`;
     });
     html += `</tbody></table>`;
     $('confusionMatrixWrap').innerHTML = html;
 
-    // Preprocessing Audit stats & log
     if (audit) {
       $('preprocessStats').innerHTML = `
-        <div class="stat-box"><span>Duplicates Removed</span><strong>${audit.duplicatesRemoved}</strong></div>
-        <div class="stat-box"><span>Labels Canonicalized</span><strong>${audit.inconsistentAnnotationsFixed}</strong></div>
-        <div class="stat-box"><span>Missing-Sensor Kept</span><strong>${audit.missingModalityRecordsPreserved}</strong></div>
+        <div class="vp-pill"><span>OSR Acc</span><strong>${b.overallAccuracy}%</strong></div>
+        <div class="vp-pill"><span>Silhouette</span><strong>${b.clusterSilhouette}</strong></div>
+        <div class="vp-pill"><span>Null-Sensor Safe</span><strong>${audit.missingModalityRecordsPreserved}</strong></div>
       `;
-      $('preprocessLog').innerHTML = audit.log
-        .map((item) => `<div class="r-step"><strong>[${item.type}]</strong> ${item.detail}</div>`)
-        .join('');
     }
-  }
-
-  function renderEcologyView() {
-    window.CanopyEcoCharts.renderNicheMap($('ecoNicheCanvas'), appState.data);
-    window.CanopyEcoCharts.renderBreakdown($('ecoBreakdownCanvas'), appState.data);
-
-    const tbody = $('priorityTableBody');
-    tbody.innerHTML = appState.data.observations
-      .map((obs) => {
-        const c = obs.computed;
-        const target =
-          c.decisionState === 'KNOWN_SPECIES'
-            ? c.assignedSpeciesName
-            : c.noveltyClusterId
-            ? `Cluster ${c.noveltyClusterId}`
-            : 'Abstained (null)';
-        return `
-          <tr data-id="${obs.observationId}">
-            <td><span class="sips-chip ${sipsClass(c.scientificPriorityScore)}">${c.scientificPriorityScore}</span></td>
-            <td style="font-family:var(--font-mono);">${obs.observationId}</td>
-            <td><span class="state-badge st-${c.decisionState}">${shortStateLabel(c.decisionState)}</span></td>
-            <td><strong>${target}</strong></td>
-            <td>${obs.context.siteName} (${obs.context.elevationM}m)</td>
-            <td style="font-family:var(--font-mono);font-size:11px;">${c.modalityStatus.replace('_DEGRADED', '')}</td>
-            <td style="font-family:var(--font-mono);">${c.effectiveOod.toFixed(2)}</td>
-            <td style="font-family:var(--font-mono);">${Math.round(c.ecologicalPlausibility.score * 100)}%</td>
-            <td style="color:var(--text-muted);max-width:300px;">${obs.reasoning.verdictJson.field_scientist_explanation}</td>
-          </tr>
-        `;
-      })
-      .join('');
-
-    tbody.querySelectorAll('tr').forEach((tr) => {
-      tr.addEventListener('click', () => jumpToObservation(tr.dataset.id));
-    });
   }
 
   function jumpToObservation(obsId) {
     appState.selectedObsId = obsId;
     appState.activeObsOverride = null;
-    resetStressCheckboxes();
+    resetChaosState();
     switchTab('workbench');
     renderQueue();
     renderInspector();
@@ -460,28 +509,31 @@
 
   function renderAll() {
     if (!appState.data) return;
-    renderKPIs();
+    renderRibbon();
     renderQueue();
     renderInspector();
     renderClustersView();
-    renderEcologyView();
+    renderOccupancyView();
     renderBenchmarksView();
   }
 
-  function resetStressCheckboxes() {
-    $('chkDropAudio').checked = false;
-    $('chkDropVisual').checked = false;
-    $('chkInjectNoise').checked = false;
-    $('chkInjectBlur').checked = false;
+  function syncChaosButtons() {
+    $('btnChaosAudio').classList.toggle('active', appState.chaos.dropAudio);
+    $('btnChaosVisual').classList.toggle('active', appState.chaos.dropVisual);
+    $('btnChaosNoise').classList.toggle('active', appState.chaos.injectNoise);
+    $('btnChaosBlur').classList.toggle('active', appState.chaos.injectBlur);
+  }
+
+  function resetChaosState() {
+    appState.chaos = { dropAudio: false, dropVisual: false, injectNoise: false, injectBlur: false };
+    syncChaosButtons();
   }
 
   async function applyStressTest() {
+    syncChaosButtons();
     const base = getSelectedBaseObservation();
     if (!base) return;
-    const dropAudio = $('chkDropAudio').checked;
-    const dropVisual = $('chkDropVisual').checked;
-    const injectNoise = $('chkInjectNoise').checked;
-    const injectBlur = $('chkInjectBlur').checked;
+    const { dropAudio, dropVisual, injectNoise, injectBlur } = appState.chaos;
 
     if (!dropAudio && !dropVisual && !injectNoise && !injectBlur) {
       appState.activeObsOverride = null;
@@ -490,16 +542,14 @@
     }
 
     const stressed = JSON.parse(JSON.stringify(base));
-    if (dropAudio) {
-      stressed.acoustic = null;
-    } else if (stressed.acoustic && injectNoise) {
+    if (dropAudio) stressed.acoustic = null;
+    else if (stressed.acoustic && injectNoise) {
       stressed.acoustic.snrDb = Number((stressed.acoustic.snrDb - 14.5).toFixed(1));
       stressed.acoustic.bioSignalProb = Number(Math.max(0.12, stressed.acoustic.bioSignalProb - 0.58).toFixed(2));
     }
 
-    if (dropVisual) {
-      stressed.visual = null;
-    } else if (stressed.visual && injectBlur) {
+    if (dropVisual) stressed.visual = null;
+    else if (stressed.visual && injectBlur) {
       stressed.visual.blurScore = 0.21;
       stressed.visual.occlusionRatio = 0.81;
     }
@@ -507,42 +557,30 @@
     const res = await fetch('/api/evaluate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        observation: stressed,
-        config: { oodThreshold: appState.oodThreshold },
-      }),
+      body: JSON.stringify({ observation: stressed, config: { oodThreshold: appState.oodThreshold } }),
     });
     appState.activeObsOverride = await res.json();
     renderInspector();
   }
 
   function switchTab(tabName) {
-    document.querySelectorAll('.nav-tab').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.tab === tabName);
-    });
-    document.querySelectorAll('.tab-panel').forEach((panel) => {
-      panel.classList.toggle('active', panel.id === `tab-${tabName}`);
-    });
+    document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tabName}`));
     if (tabName === 'clusters' && appState.data) renderClustersView();
-    if (tabName === 'ecology' && appState.data) renderEcologyView();
+    if (tabName === 'occupancy' && appState.occData) renderOccupancyView();
     if (tabName === 'benchmarks' && appState.data) renderBenchmarksView();
   }
 
-  $('btnResetEnrolled').addEventListener('click', async () => {
-    await fetch('/api/reset-enrolled', { method: 'POST' });
-    await fetchPipelineState();
-  });
+  // === EVENTS ===
+  document.querySelectorAll('.nav-tab').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+  $('btnJumpClusters').addEventListener('click', () => switchTab('clusters'));
 
-  // === EVENT WIRING ===
-  document.querySelectorAll('.nav-tab').forEach((btn) => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-  });
-
-  $('stateFilters').querySelectorAll('.pill').forEach((pill) => {
-    pill.addEventListener('click', () => {
-      $('stateFilters').querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
-      pill.classList.add('active');
-      appState.filterState = pill.dataset.filter;
+  $('stateFilters').querySelectorAll('.metric-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      $('stateFilters').querySelectorAll('.metric-chip').forEach((c) => c.classList.remove('active'));
+      chip.classList.add('active');
+      appState.filterState = chip.dataset.filter;
+      switchTab('workbench');
       renderQueue();
     });
   });
@@ -553,62 +591,139 @@
     fetchPipelineState();
   });
 
-  $('btnPhase2').addEventListener('click', () => {
-    appState.phase2 = !appState.phase2;
-    const btn = $('btnPhase2');
-    btn.classList.toggle('active-phase', appState.phase2);
-    btn.innerHTML = appState.phase2
-      ? '<span class="dot-pulse"></span> Phase 2 Active (+4 Shift Records)'
-      : '<span class="dot-pulse"></span> Load Phase 2 Update';
-    fetchPipelineState();
+  // Interactive Verification Budget Slider (live DP re-solve!)
+  $('budgetSlider').addEventListener('input', (e) => {
+    appState.budget = parseInt(e.target.value, 10);
+    $('budgetVal').textContent = appState.budget;
+    fetchOccupancyOnly();
   });
 
-  ['chkDropAudio', 'chkDropVisual', 'chkInjectNoise', 'chkInjectBlur'].forEach((id) => {
-    $(id).addEventListener('change', applyStressTest);
+  // Floating tooltip on Optimizer Frontier Scatterplot
+  const optCanvas = $('optimizerCanvas');
+  const optTip = $('optTooltip');
+  optCanvas.addEventListener('mousemove', (e) => {
+    const site = window.CanopyOccupancyViz.findSiteAt(optCanvas, e.clientX, e.clientY);
+    if (site) {
+      optCanvas.style.cursor = 'pointer';
+      const rect = optCanvas.getBoundingClientRect();
+      optTip.classList.remove('hidden');
+      optTip.style.left = `${Math.min(rect.width - 230, e.clientX - rect.left + 12)}px`;
+      optTip.style.top = `${Math.max(8, e.clientY - rect.top - 12)}px`;
+      optTip.innerHTML = `<strong>${site.siteId} (${site.region})</strong> ${site.selected ? '✓ SELECTED' : ''}<br/><span style="color:var(--muted);font-family:var(--mono);font-size:10.5px;">Cost ${site.auditCost} · Val ${site.verificationValue} · Canopy Δ ${(site.canopyDrop * 100).toFixed(1)}%</span>`;
+    } else {
+      optCanvas.style.cursor = 'default';
+      optTip.classList.add('hidden');
+    }
   });
+  optCanvas.addEventListener('mouseleave', () => optTip.classList.add('hidden'));
 
-  $('btnResetStress').addEventListener('click', () => {
-    resetStressCheckboxes();
-    appState.activeObsOverride = null;
+  // Chaos Dock tactile toggles
+  $('btnChaosAudio').addEventListener('click', () => { appState.chaos.dropAudio = !appState.chaos.dropAudio; applyStressTest(); });
+  $('btnChaosVisual').addEventListener('click', () => { appState.chaos.dropVisual = !appState.chaos.dropVisual; applyStressTest(); });
+  $('btnChaosNoise').addEventListener('click', () => { appState.chaos.injectNoise = !appState.chaos.injectNoise; applyStressTest(); });
+  $('btnChaosBlur').addEventListener('click', () => { appState.chaos.injectBlur = !appState.chaos.injectBlur; applyStressTest(); });
+  $('btnResetStress').addEventListener('click', () => { resetChaosState(); appState.activeObsOverride = null; renderInspector(); });
+
+  // Viewport Overlay toggles
+  $('btnToggleAudioSal').addEventListener('click', (e) => {
+    appState.toggles.audioSaliency = !appState.toggles.audioSaliency;
+    e.target.classList.toggle('active', appState.toggles.audioSaliency);
+    renderInspector();
+  });
+  $('btnToggleBbox').addEventListener('click', (e) => {
+    appState.toggles.visualBbox = !appState.toggles.visualBbox;
+    e.target.classList.toggle('active', appState.toggles.visualBbox);
+    renderInspector();
+  });
+  $('btnToggleCamSal').addEventListener('click', (e) => {
+    appState.toggles.visualSaliency = !appState.toggles.visualSaliency;
+    e.target.classList.toggle('active', appState.toggles.visualSaliency);
     renderInspector();
   });
 
-  ['chkAudioSaliency', 'chkVisualBbox', 'chkVisualSaliency'].forEach((id) => {
-    $(id).addEventListener('change', renderInspector);
-  });
-
-  $('btnPlayAudio').addEventListener('click', () => {
+  // Play Audio + Click Spectrogram + Interactive Frequency Hover Crosshair!
+  const specCanvas = $('spectrogramCanvas');
+  const triggerPlay = () => {
     const obs = getActiveObservation();
-    if (obs && obs.acoustic) {
-      window.CanopySpectrogram.playSignal(obs.acoustic);
+    if (obs?.acoustic && !obs.acoustic.missing) {
+      window.CanopySpectrogram.playSignal(obs.acoustic, specCanvas);
     }
+  };
+  $('btnPlayAudio').addEventListener('click', triggerPlay);
+  specCanvas.addEventListener('click', triggerPlay);
+  specCanvas.addEventListener('mousemove', (e) => {
+    const rect = specCanvas.getBoundingClientRect();
+    const xPct = Math.max(0, Math.min(1, (e.clientX - rect.left - rect.width * 0.08) / (rect.width * 0.9)));
+    const yPct = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top - rect.height * 0.06) / (rect.height * 0.82)));
+    const badge = $('specHoverBadge');
+    badge.classList.remove('hidden');
+    badge.textContent = `${(xPct * 4.0).toFixed(2)}s · ${(yPct * 8.0).toFixed(1)} kHz`;
+  });
+  specCanvas.addEventListener('mouseleave', () => $('specHoverBadge').classList.add('hidden'));
+
+  // Quick presets & search
+  $('queueSearch').addEventListener('input', (e) => { appState.searchQuery = e.target.value; renderQueue(); });
+  document.querySelectorAll('.preset-dot-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      appState.filterState = 'ALL';
+      appState.searchQuery = '';
+      $('queueSearch').value = '';
+      $('stateFilters').querySelectorAll('.metric-chip').forEach((c) => c.classList.toggle('active', c.dataset.filter === 'ALL'));
+      jumpToObservation(btn.dataset.jump);
+    });
   });
 
-  // UMAP hover & click interaction
+  // Floating UMAP Tooltip + Click
   const umapCanvas = $('umapCanvas');
+  const umapTip = $('umapTooltip');
   umapCanvas.addEventListener('mousemove', (e) => {
     const pt = window.CanopyClusterViz.findPointAt(umapCanvas, e.clientX, e.clientY);
     if (pt) {
       umapCanvas.style.cursor = 'pointer';
-      $('umapHoverInfo').textContent = `${pt.observationId}: "${pt.title}" | State=${pt.computed.decisionState} | OOD=${pt.computed.effectiveOod} | SIPS=${pt.computed.scientificPriorityScore} (Click to inspect)`;
+      const rect = umapCanvas.getBoundingClientRect();
+      umapTip.classList.remove('hidden');
+      umapTip.style.left = `${Math.min(rect.width - 240, e.clientX - rect.left + 14)}px`;
+      umapTip.style.top = `${Math.max(10, e.clientY - rect.top - 12)}px`;
+      umapTip.innerHTML = `<strong>${pt.title}</strong><br/><span style="color:var(--muted);font-family:var(--mono);font-size:10.5px;">${shortStateLabel(pt.computed.decisionState)} · OOD ${pt.computed.effectiveOod} · SIPS ${pt.computed.scientificPriorityScore}</span>`;
     } else {
       umapCanvas.style.cursor = 'default';
+      umapTip.classList.add('hidden');
     }
   });
+  umapCanvas.addEventListener('mouseleave', () => umapTip.classList.add('hidden'));
   umapCanvas.addEventListener('click', (e) => {
     const pt = window.CanopyClusterViz.findPointAt(umapCanvas, e.clientX, e.clientY);
     if (pt) jumpToObservation(pt.observationId);
   });
 
-  // Custom File Upload Drawer
-  $('btnOpenUpload').addEventListener('click', () => $('uploadDrawer').classList.toggle('hidden'));
-  $('btnCloseUpload').addEventListener('click', () => $('uploadDrawer').classList.add('hidden'));
+  // Enrolled Reset & Copy JSON
+  $('btnResetEnrolled').addEventListener('click', async () => {
+    await fetch('/api/reset-enrolled', { method: 'POST' });
+    showToast('Enrolled species prototypes reset.', 'toast-gold');
+    await fetchPipelineState();
+  });
+
+  $('btnCopyJson').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('verdictJsonPre').textContent);
+      showToast('Copied JSON verdict!');
+    } catch {
+      showToast('Copy JSON directly from the block.', 'toast-gold');
+    }
+  });
+
+  // Upload Modal
+  $('btnOpenUpload').addEventListener('click', () => $('uploadModal').classList.remove('hidden'));
+  $('btnCloseUpload').addEventListener('click', () => $('uploadModal').classList.add('hidden'));
+  $('uploadModal').addEventListener('click', (e) => {
+    if (e.target === $('uploadModal')) $('uploadModal').classList.add('hidden');
+  });
 
   $('btnRunUploadInference').addEventListener('click', async () => {
     const audioFile = $('uploadAudioInput').files[0];
     const imageFile = $('uploadImageInput').files[0];
     if (!audioFile && !imageFile) {
-      alert('Please select at least one audio (.wav/.mp3) or camera-trap image (.jpg/.png) file.');
+      showToast('Select an audio file or camera photo first.', 'toast-gold');
       return;
     }
 
@@ -617,54 +732,63 @@
     const elev = parseInt($('uploadElev').value || '2250', 10);
     const diel = $('uploadDiel').value || 'night';
 
-    // Strip non-serializable media objects before POST, re-attach after server evaluates
-    const audioPayload = acoustic ? { ...acoustic, realSpectrogram: undefined, audioBuffer: undefined } : null;
-    const visualPayload = visual ? { ...visual, uploadedImgElement: undefined } : null;
-
     const customObs = {
       observationId: `OBS-LIVE-${Math.floor(100 + Math.random() * 899)}`,
       phase: appState.phase2 ? 2 : 1,
-      title: `Live Uploaded Observation (${[audioFile?.name, imageFile?.name].filter(Boolean).join(' + ')})`,
+      title: `Live Upload (${[audioFile?.name, imageFile?.name].filter(Boolean).join(' + ')})`,
       timestampUtc: new Date().toISOString(),
       context: {
-        siteId: 'SITE-LIVE-FIELD',
-        siteName: 'Live Field Upload',
-        lat: 11.40,
-        lon: 76.70,
+        siteId: 'SITE-LIVE',
+        siteName: 'Field Upload',
+        lat: 11.4,
+        lon: 76.7,
         elevationM: elev,
         habitatType: elev >= 1900 ? 'shola_montane' : 'evergreen_canopy',
         dielPhase: diel,
         weather: 'field_live',
         tempC: 13.5,
       },
-      acoustic: audioPayload,
-      visual: visualPayload,
+      acoustic: acoustic ? { ...acoustic, realSpectrogram: undefined, audioBuffer: undefined } : null,
+      visual: visual ? { ...visual, uploadedImgElement: undefined } : null,
       umapCoords: [4.5, 3.2],
     };
 
     const res = await fetch('/api/evaluate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        observation: customObs,
-        config: { oodThreshold: appState.oodThreshold },
-      }),
+      body: JSON.stringify({ observation: customObs, config: { oodThreshold: appState.oodThreshold } }),
     });
     const evaluated = await res.json();
-    // Re-attach local canvas buffers for rendering!
     if (evaluated.acoustic && acoustic) {
       evaluated.acoustic.realSpectrogram = acoustic.realSpectrogram;
       evaluated.acoustic.audioBuffer = acoustic.audioBuffer;
     }
-    if (evaluated.visual && visual) {
-      evaluated.visual.uploadedImgElement = visual.uploadedImgElement;
-    }
+    if (evaluated.visual && visual) evaluated.visual.uploadedImgElement = visual.uploadedImgElement;
 
     appState.activeObsOverride = evaluated;
-    $('uploadDrawer').classList.add('hidden');
+    $('uploadModal').classList.add('hidden');
+    switchTab('workbench');
+    showToast(`Analyzed: ${shortStateLabel(evaluated.computed.decisionState)} (SIPS ${evaluated.computed.scientificPriorityScore})`, 'toast-sky');
     renderInspector();
   });
 
-  // Boot!
+  // Keyboard ↑/↓ navigation
+  document.addEventListener('keydown', (e) => {
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const list = getFilteredObservations();
+    if (!list.length) return;
+    const idx = list.findIndex((o) => o.observationId === appState.selectedObsId);
+    const nextIdx = e.key === 'ArrowDown' ? Math.min(list.length - 1, idx + 1) : Math.max(0, idx - 1);
+    if (nextIdx !== idx && list[nextIdx]) {
+      e.preventDefault();
+      appState.selectedObsId = list[nextIdx].observationId;
+      appState.activeObsOverride = null;
+      resetChaosState();
+      renderQueue();
+      renderInspector();
+    }
+  });
+
   fetchPipelineState();
 })();

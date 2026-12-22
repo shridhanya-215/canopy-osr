@@ -5,6 +5,8 @@
 
 window.CanopySpectrogram = (() => {
   let audioCtx = null;
+  let sweepAnimId = null;
+  let cachedCanvasImage = null;
 
   function colorMap(val) {
     // Magma-Emerald scientific spectrogram palette (0..1)
@@ -194,12 +196,54 @@ window.CanopySpectrogram = (() => {
       const x = padL + (idx / 4) * plotW;
       ctx.fillText(lbl, x, H - 8);
     });
+
+    // Save clean rendered frame so playhead sweep can animate cleanly over it
+    cachedCanvasImage = ctx.getImageData(0, 0, W, H);
+  }
+
+  /**
+   * Animate a glowing playhead sweeping smoothly across the spectrogram during playback
+   */
+  function animatePlayhead(canvas, durationMs = 2000) {
+    if (!canvas || !cachedCanvasImage) return;
+    if (sweepAnimId) cancelAnimationFrame(sweepAnimId);
+
+    const ctx = canvas.getContext('2d');
+    const padL = 46;
+    const padR = 14;
+    const padT = 14;
+    const padB = 26;
+    const plotW = canvas.width - padL - padR;
+    const plotH = canvas.height - padT - padB;
+    const startTime = performance.now();
+
+    function frame(now) {
+      const p = Math.min(1, (now - startTime) / durationMs);
+      ctx.putImageData(cachedCanvasImage, 0, 0);
+      if (p < 1) {
+        const x = padL + p * plotW;
+        ctx.save();
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 2;
+        ctx.shadowColor = '#fde047';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.moveTo(x, padT);
+        ctx.lineTo(x, padT + plotH);
+        ctx.stroke();
+        ctx.restore();
+        sweepAnimId = requestAnimationFrame(frame);
+      } else {
+        sweepAnimId = null;
+      }
+    }
+    sweepAnimId = requestAnimationFrame(frame);
   }
 
   /**
    * Play realistic synthesized bioacoustic call via Web Audio API (or play user's uploaded audio buffer)
    */
-  function playSignal(acoustic) {
+  function playSignal(acoustic, canvas = null) {
     if (!acoustic || acoustic.missing) return;
     const AudioContextCls = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextCls) return;
@@ -211,8 +255,11 @@ window.CanopySpectrogram = (() => {
       src.buffer = acoustic.audioBuffer;
       src.connect(audioCtx.destination);
       src.start();
+      animatePlayhead(canvas, Math.min(4000, acoustic.audioBuffer.duration * 1000));
       return;
     }
+
+    animatePlayhead(canvas, 2000);
 
     const now = audioCtx.currentTime;
     const duration = 2.0;

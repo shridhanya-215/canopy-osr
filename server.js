@@ -14,9 +14,13 @@ const { PHASE_1_OBSERVATIONS, PHASE_2_OBSERVATIONS } = require('./engine/dataset
 const { generateEcologicalReasoning } = require('./engine/adaption_client');
 const { preprocessFieldBatch } = require('./engine/preprocessor');
 const { computeBenchmarks } = require('./engine/eval_metrics');
+const { buildOccupancyEngine } = require('./engine/occupancy_engine');
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
+
+// Build offline Sampling-Bias Correction & Dynamic Occupancy HMM Engine once at startup (<300ms)
+const occupancyEngine = buildOccupancyEngine();
 
 // Dynamic in-memory Continual Learning Prototype Store (populated when a scientist enrolls an unknown cluster!)
 let enrolledTaxonomy = [];
@@ -223,6 +227,36 @@ const server = http.createServer(async (req, res) => {
     enrolledTaxonomy = [];
     enrolledCandidateLabels = new Set();
     return sendJson(res, 200, { ok: true, totalEnrolled: 0 });
+  }
+
+  if (pathname === '/api/occupancy' && req.method === 'GET') {
+    const budget = parseInt(reqUrl.searchParams.get('budget') || '30', 10);
+    const minPerRegion = parseInt(reqUrl.searchParams.get('minPerRegion') || '2', 10);
+    const optimizer = occupancyEngine.solveOptimalVerificationSites(
+      Number.isFinite(budget) ? budget : 30,
+      Number.isFinite(minPerRegion) ? minPerRegion : 2
+    );
+    return sendJson(res, 200, {
+      ...occupancyEngine.summary,
+      optimizer,
+    });
+  }
+
+  if (pathname === '/api/export/blind-occupancy-csv' && req.method === 'GET') {
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="blind_occupancy_predictions.csv"',
+    });
+    return res.end(occupancyEngine.exportBlindOccupancyCsv());
+  }
+
+  if (pathname === '/api/export/optimal-sites-csv' && req.method === 'GET') {
+    const budget = parseInt(reqUrl.searchParams.get('budget') || '30', 10);
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="optimal_verification_sites.csv"',
+    });
+    return res.end(occupancyEngine.exportOptimalSitesCsv(Number.isFinite(budget) ? budget : 30));
   }
 
   if (pathname === '/api/export/jsonl' && req.method === 'GET') {

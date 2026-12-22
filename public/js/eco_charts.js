@@ -4,6 +4,7 @@
 
 window.CanopyEcoCharts = (() => {
   const DIEL_ORDER = ['dawn', 'day', 'dusk', 'night'];
+  let renderedStations = [];
 
   function renderNicheMap(canvas, state) {
     const ctx = canvas.getContext('2d');
@@ -168,5 +169,117 @@ window.CanopyEcoCharts = (() => {
     ctx.fillText(`Degraded Single-Sensor (Missing Audio or Camera): ${c.missingModalityCount} handled safely`, 30, yBox + 68);
   }
 
-  return { renderNicheMap, renderBreakdown };
+  function renderStationMap(canvas, state) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#030a07';
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle topographic Nilgiris elevation contours
+    const ridgeCenters = [
+      { x: W * 0.72, y: H * 0.36, r: 190 },
+      { x: W * 0.32, y: H * 0.60, r: 155 },
+    ];
+    ridgeCenters.forEach((rc) => {
+      for (let ring = 1; ring <= 5; ring++) {
+        ctx.strokeStyle = `rgba(52, 211, 153, ${0.14 - ring * 0.02})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(rc.x, rc.y, rc.r * (ring / 5) * 1.25, rc.r * (ring / 5) * 0.75, -0.25, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    });
+
+    const sites = state.sites || [];
+    const lats = sites.map((s) => s.lat);
+    const lons = sites.map((s) => s.lon);
+    const minLat = Math.min(...lats) - 0.07;
+    const maxLat = Math.max(...lats) + 0.07;
+    const minLon = Math.min(...lons) - 0.06;
+    const maxLon = Math.max(...lons) + 0.08;
+
+    const padX = 56;
+    const padY = 42;
+    const mapX = (lon) => padX + ((lon - minLon) / Math.max(0.01, maxLon - minLon)) * (W - padX * 2);
+    const mapY = (lat) => H - padY - ((lat - minLat) / Math.max(0.01, maxLat - minLat)) * (H - padY * 2);
+
+    // Draw cross-modal novelty links between distinct sites sharing an unknown cluster!
+    (state.clusters || []).forEach((cl) => {
+      if (cl.distinctSites.length > 1) {
+        const pts = cl.distinctSites
+          .map((sid) => sites.find((s) => s.id === sid))
+          .filter(Boolean)
+          .map((s) => ({ x: mapX(s.lon), y: mapY(s.lat) }));
+        ctx.save();
+        ctx.strokeStyle = 'rgba(251, 113, 133, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    });
+
+    // Plot each monitoring station
+    renderedStations = [];
+    sites.forEach((site) => {
+      const x = mapX(site.lon);
+      const y = mapY(site.lat);
+      const siteObs = (state.observations || []).filter((o) => o.context.siteId === site.id);
+      const hasUnknown = siteObs.some((o) => o.computed.decisionState === 'POTENTIALLY_UNFAMILIAR_BIOLOGICAL');
+      const hasAnomaly = siteObs.some((o) => o.computed.decisionState === 'KNOWN_SPECIES' && o.computed.ecologicalPlausibility.isAnomaly);
+
+      renderedStations.push({ x, y, site, topObs: siteObs[0] || null });
+
+      if (hasUnknown || hasAnomaly) {
+        ctx.beginPath();
+        ctx.arc(x, y, 20, 0, Math.PI * 2);
+        ctx.fillStyle = hasUnknown ? 'rgba(251, 113, 133, 0.16)' : 'rgba(253, 224, 71, 0.14)';
+        ctx.fill();
+        ctx.strokeStyle = hasUnknown ? 'rgba(251, 113, 133, 0.65)' : 'rgba(253, 224, 71, 0.6)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.arc(x, y, 6.5, 0, Math.PI * 2);
+      ctx.fillStyle = hasUnknown ? '#fb7185' : hasAnomaly ? '#fde047' : '#34d399';
+      ctx.fill();
+      ctx.strokeStyle = '#030a07';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ecf7f2';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = x > W * 0.65 ? 'right' : 'left';
+      const tx = x > W * 0.65 ? x - 12 : x + 12;
+      ctx.fillText(site.name, tx, y - 3);
+      ctx.fillStyle = '#8fb0a1';
+      ctx.font = '10px Menlo, monospace';
+      ctx.fillText(`${site.elevationM}m · ${siteObs.length} obs`, tx, y + 11);
+    });
+
+    // Legend strip
+    ctx.fillStyle = '#5d7e6f';
+    ctx.font = '10px Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('NILGIRIS BIOSPHERE RESERVE · 11.12°N–11.59°N · DASHED CORAL = CROSS-SITE UNKNOWN TAXON LINK', 14, H - 11);
+  }
+
+  function findStationAt(canvas, clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const x = (clientX - rect.left) * (canvas.width / rect.width);
+    const y = (clientY - rect.top) * (canvas.height / rect.height);
+    for (const st of renderedStations) {
+      if (Math.hypot(st.x - x, st.y - y) <= 24) return st;
+    }
+    return null;
+  }
+
+  return { renderNicheMap, renderBreakdown, renderStationMap, findStationAt };
 })();

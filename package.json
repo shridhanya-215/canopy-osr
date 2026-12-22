@@ -1,0 +1,12 @@
+{
+  "name": "canopy-osr",
+  "version": "1.0.0",
+  "description": "Multimodal Open-Set Biodiversity Discovery & Unknown Species Recognition Platform (Ooty Hacks 2026 — Mission 02)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
