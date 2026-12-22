@@ -242,6 +242,13 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  if (pathname === '/api/occupancy/site' && req.method === 'GET') {
+    const siteId = reqUrl.searchParams.get('siteId') || 'SITE-001';
+    const detail = occupancyEngine.getSiteDetail(siteId);
+    if (!detail) return sendJson(res, 404, { error: 'Site not found' });
+    return sendJson(res, 200, detail);
+  }
+
   if (pathname === '/api/export/blind-occupancy-csv' && req.method === 'GET') {
     res.writeHead(200, {
       'Content-Type': 'text/csv; charset=utf-8',

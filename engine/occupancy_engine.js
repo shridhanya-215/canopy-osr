@@ -613,6 +613,31 @@ function buildOccupancyEngine() {
   );
   const cvAuroc = computeAuroc(cvY, cvP);
 
+  // 10-bin Reliability / Calibration Curve on 5-fold out-of-sample CAL predictions
+  const calibrationBins = Array.from({ length: 10 }, (_, bi) => {
+    const lo = bi / 10;
+    const hi = (bi + 1) / 10;
+    const idxs = [];
+    for (let i = 0; i < cvP.length; i++) {
+      if ((cvP[i] >= lo && cvP[i] < hi) || (bi === 9 && cvP[i] === 1)) idxs.push(i);
+    }
+    if (idxs.length === 0) return { bin: `${Math.round(lo * 100)}-${Math.round(hi * 100)}%`, count: 0, meanPred: null, actualRate: null };
+    const meanPred = idxs.reduce((a, i) => a + cvP[i], 0) / idxs.length;
+    const actualRate = idxs.reduce((a, i) => a + cvY[i], 0) / idxs.length;
+    return {
+      bin: `${Math.round(lo * 100)}-${Math.round(hi * 100)}%`,
+      count: idxs.length,
+      meanPred: Number(meanPred.toFixed(3)),
+      actualRate: Number(actualRate.toFixed(3)),
+    };
+  });
+  const ece = Number(
+    calibrationBins
+      .filter((b) => b.count > 0)
+      .reduce((acc, b) => acc + (b.count / cvP.length) * Math.abs(b.meanPred - b.actualRate), 0)
+      .toFixed(4)
+  );
+
   // === FINAL MODEL: TRAIN ON ALL 60 CAL SITES -> INFER ALL 120 SITES (BLIND INDEPENDENTLY!) ===
   const { predictions: allPreds, spTrans } = trainAndInfer(calSites, allSiteIds);
 
@@ -910,6 +935,62 @@ function buildOccupancyEngine() {
     return lines.join('\n');
   }
 
+  function getSiteDetail(siteId) {
+    const id = cleanId(siteId);
+    const st = sites[id];
+    if (!st) return null;
+
+    const matrix = speciesList.map((spId) => {
+      const sp = species[spId];
+      const cells = WAVES.map((w) => {
+        const k = `${id}|${spId}|${w}`;
+        const p = allPreds.get(k);
+        return {
+          wave: w,
+          prob: p.prob,
+          uncertainty: p.uncertainty,
+          naiveAny: p.naiveAny,
+          nActive: p.nActive,
+          avgCov: p.avgCov,
+          groundTruth: st.split === 'CAL' ? ref.get(k) : null, // BLIND stays strictly hidden!
+        };
+      });
+      return {
+        speciesId: spId,
+        guild: sp.guild,
+        conservationWeight: sp.conservationWeight,
+        deltaTrue: Number((cells[3].prob - cells[0].prob).toFixed(3)),
+        cells,
+      };
+    });
+
+    const waveTelemetry = WAVES.map((w) => {
+      const [cf, fr, di, wa] = habs.get(`${id}|${w}`);
+      const sSurvs = [...surveys.values()].filter((sv) => sv.siteId === id && sv.wave === w);
+      const outages = sSurvs.filter((sv) => sv.outage).length;
+      const f2Count = sSurvs.filter((sv) => sv.firmware === 'F2').length;
+      const avgCov = sSurvs.reduce((a, sv) => a + sv.cov, 0) / Math.max(1, sSurvs.length);
+      return {
+        wave: w,
+        canopy: Number(cf.toFixed(3)),
+        fragmentation: Number(fr.toFixed(3)),
+        disturbance: Number(di.toFixed(3)),
+        water: Number(wa.toFixed(3)),
+        outages,
+        f2Pct: Number(((100 * f2Count) / Math.max(1, sSurvs.length)).toFixed(0)),
+        avgCov: Number(avgCov.toFixed(2)),
+      };
+    });
+
+    const blindProfile = blindSiteProfiles.find((b) => b.siteId === id) || null;
+    return {
+      site: st,
+      blindProfile,
+      waveTelemetry,
+      matrix,
+    };
+  }
+
   return {
     summary: {
       totalSites: allSiteIds.length,
@@ -928,11 +1009,21 @@ function buildOccupancyEngine() {
         brierScore: cvBrier,
         naiveBrierScore: cvNaiveBrier,
         brierReductionPct: Number((((cvNaiveBrier - cvBrier) / cvNaiveBrier) * 100).toFixed(1)),
+        ece,
+        calibrationBins,
       },
+      siteIndex: allSiteIds.map((id) => ({
+        siteId: id,
+        region: sites[id].region,
+        split: sites[id].split,
+        elevationM: sites[id].elevationM,
+        auditCost: sites[id].auditCost,
+      })),
       regions: regionSummaries,
       species: speciesSummaries,
     },
     solveOptimalVerificationSites,
+    getSiteDetail,
     exportBlindOccupancyCsv,
     exportOptimalSitesCsv,
   };

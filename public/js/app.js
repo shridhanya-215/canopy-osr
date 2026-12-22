@@ -7,6 +7,8 @@
     data: null,
     occData: null,
     budget: 30,
+    realityMode: 'truth', // 'naive' | 'truth'
+    tourStep: -1,
     selectedObsId: null,
     activeObsOverride: null,
     filterState: 'ALL',
@@ -141,13 +143,21 @@
         const c = obs.computed;
         const selected = obs.observationId === appState.selectedObsId ? 'selected' : '';
         const p2 = obs.phase === 2 ? ' · P2' : '';
+        const thumbHtml = obs.visual?.assetUrl
+          ? `<img class="obs-thumb" src="${obs.visual.assetUrl}" alt="" loading="lazy" />`
+          : `<div class="obs-thumb-audio">AUDIO</div>`;
         return `
           <div class="obs-item ${selected}" data-id="${obs.observationId}" data-state="${c.decisionState}">
-            <div class="obs-item-top">
-              <span class="obs-id">${obs.observationId}${p2}</span>
-              <span class="sips-chip ${sipsClass(c.scientificPriorityScore)}">${c.scientificPriorityScore}</span>
+            <div class="obs-card-flex">
+              ${thumbHtml}
+              <div class="obs-card-body">
+                <div class="obs-item-top">
+                  <span class="obs-id">${obs.observationId}${p2}</span>
+                  <span class="sips-chip ${sipsClass(c.scientificPriorityScore)}">${c.scientificPriorityScore}</span>
+                </div>
+                <div class="obs-item-title">${obs.title}</div>
+              </div>
             </div>
-            <div class="obs-item-title">${obs.title}</div>
           </div>
         `;
       })
@@ -177,7 +187,7 @@
     if (ring) {
       const circ = 2 * Math.PI * 24;
       ring.style.strokeDashoffset = (circ * (1 - c.scientificPriorityScore / 100)).toFixed(1);
-      const col = c.scientificPriorityScore >= 70 ? '#fb7185' : c.scientificPriorityScore >= 40 ? '#facc15' : '#34d399';
+      const col = c.scientificPriorityScore >= 70 ? '#c84b31' : c.scientificPriorityScore >= 40 ? '#b47b19' : '#1c573f';
       ring.style.stroke = col;
       $('obsSips').style.color = col;
     }
@@ -188,16 +198,16 @@
 
     if (c.decisionState === 'KNOWN_SPECIES') {
       $('obsSpeciesText').textContent = `${c.assignedSpeciesName} (${c.assignedScientificName})`;
-      $('obsSpeciesText').style.color = '#34d399';
+      $('obsSpeciesText').style.color = '#1c573f';
     } else if (c.decisionState === 'POTENTIALLY_UNFAMILIAR_BIOLOGICAL') {
       $('obsSpeciesText').textContent = `Abstained (null) → Cluster ${c.noveltyClusterId || 'NOVEL'}`;
-      $('obsSpeciesText').style.color = '#fb7185';
+      $('obsSpeciesText').style.color = '#c84b31';
     } else if (c.decisionState === 'ENVIRONMENTAL_NOISE_ARTEFACT') {
       $('obsSpeciesText').textContent = 'Filtered Abiotic Interference (null)';
-      $('obsSpeciesText').style.color = '#94a3b8';
+      $('obsSpeciesText').style.color = '#64748b';
     } else {
       $('obsSpeciesText').textContent = 'Uncertain / Modality Conflict (null)';
-      $('obsSpeciesText').style.color = '#facc15';
+      $('obsSpeciesText').style.color = '#b47b19';
     }
 
     $('mConf').textContent = `${Math.round(c.calibratedConfidence * 100)}%`;
@@ -325,7 +335,7 @@
           <span class="mini-tag">${cl.avgElevationM}m</span>
           <span class="mini-tag">OOD ${cl.avgMahalanobisOod}</span>
         </div>
-        <button class="btn btn-emerald btn-xs btn-full btn-enroll-cluster" data-cluster="${cl.clusterId}" data-label="${cl.label.replace(/"/g, '&quot;')}">
+        <button class="btn btn-pine btn-xs btn-full btn-enroll-cluster" data-cluster="${cl.clusterId}" data-label="${cl.label.replace(/"/g, '&quot;')}">
           ✦ Enroll as New Known Species
         </button>
       </div>
@@ -370,9 +380,70 @@
     });
   }
 
+  function renderRealityFlipCards() {
+    const occ = appState.occData;
+    if (!occ) return;
+    const isNaive = appState.realityMode === 'naive';
+    $('btnViewNaive').classList.toggle('active', isNaive);
+    $('btnViewNaive').classList.toggle('naive-mode', isNaive);
+    $('btnViewTruth').classList.toggle('active', !isNaive);
+
+    $('realityHeadline').textContent = isNaive
+      ? 'What Raw Uncalibrated Sensors Claim (Misleading!)'
+      : 'What Our Dynamic Occupancy HMM Reveals (Bias-Corrected Reality)';
+
+    $('realityFlipCards').innerHTML = occ.regions
+      .map((r) => {
+        const val = isNaive ? r.deltaNaive : r.deltaTrue;
+        const pctStr = `${val >= 0 ? '+' : ''}${(val * 100).toFixed(1)}%`;
+        let alertCls = '';
+        let numCol = 'var(--pine)';
+        let desc = '';
+
+        if (isNaive) {
+          if (r.region === 'SOUTH') {
+            numCol = '#1c573f';
+            desc = 'Raw detectors report a dramatic +11.5% biodiversity boom — misleadingly suggesting ecosystem recovery.';
+          } else if (r.region === 'NORTH') {
+            numCol = '#c84b31';
+            desc = 'Raw detections plunge -16.5%, falsely flagging NORTH as the worst biodiversity collapse.';
+          } else {
+            numCol = '#b47b19';
+            desc = 'Raw detections show only a mild -6.0% dip, hiding severe deforestation and canopy loss.';
+          }
+        } else {
+          if (r.diagnosis === 'ILLUSORY_INCREASE_F2_BIAS') {
+            alertCls = 'alert-f2';
+            numCol = 'var(--ochre)';
+            desc = `Exposed as Firmware F2 illusion (100% F2 · ${occ.firmwareStats.F2.fpr}% FPR vs ${occ.firmwareStats.F1.fpr}%). True occupancy actually dipped ${pctStr}.`;
+          } else if (r.diagnosis === 'GENUINE_ECOLOGICAL_LOSS') {
+            alertCls = 'alert-loss';
+            numCol = 'var(--terracotta)';
+            desc = `GENUINE SEVERE LOSS: True occupancy fell ${pctStr} alongside ${(r.canopyDelta * 100).toFixed(1)}% canopy loss (partially masked by F2 false positives).`;
+          } else {
+            alertCls = 'alert-cov';
+            numCol = 'var(--teal)';
+            desc = `GHOST DROP CORRECTED: ${r.waves[3].outagePct}% sensor outages & halved active minutes inflated naive crash; real shift is ${pctStr}.`;
+          }
+        }
+
+        return `
+          <div class="flip-card ${alertCls}">
+            <div class="flip-top">
+              <span class="flip-reg">${r.region}</span>
+              <span class="flip-num" style="color:${numCol}">${pctStr}</span>
+            </div>
+            <div class="flip-desc">${desc}</div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
   function renderOccupancyView() {
     const occ = appState.occData;
     if (!occ) return;
+    renderRealityFlipCards();
 
     // 1. 3 Regional Visual Cards (Naive vs Bias-Corrected)
     const grid = $('regionCardsGrid');
@@ -429,10 +500,10 @@
     $('selectedSitesChips').innerHTML = opt.selectedSites
       .map(
         (s) => `
-      <div class="site-pick-card reg-${s.region}">
+      <div class="site-pick-card reg-${s.region}" data-site="${s.siteId}">
         <div class="site-pick-top">
           <span>${s.siteId}</span>
-          <span style="color:var(--emerald)">Cost ${s.auditCost}</span>
+          <span style="color:var(--pine)">Cost ${s.auditCost}</span>
         </div>
         <div class="site-pick-sub">${s.region} · Val ${s.verificationValue} · ${s.elevationM}m</div>
         <div class="site-pick-sub">Info ${s.infoGain} · Loss ${s.lossRisk}</div>
@@ -440,11 +511,84 @@
     `
       )
       .join('');
+
+    $('selectedSitesChips').querySelectorAll('.site-pick-card').forEach((card) => {
+      card.addEventListener('click', () => loadSiteInspector(card.dataset.site, 'BLIND'));
+    });
+
+    populateSiteDropdown();
+  }
+
+  let activeInspectedSite = 'SITE-114';
+
+  function populateSiteDropdown() {
+    const occ = appState.occData;
+    if (!occ?.siteIndex) return;
+    const split = $('siteSplitFilter').value;
+    const filtered = occ.siteIndex.filter((s) => s.split === split);
+    const dd = $('siteSelectDropdown');
+    dd.innerHTML = filtered
+      .map((s) => `<option value="${s.siteId}">${s.siteId} · ${s.region} · ${s.elevationM}m (Cost ${s.auditCost})</option>`)
+      .join('');
+    if (filtered.some((s) => s.siteId === activeInspectedSite)) {
+      dd.value = activeInspectedSite;
+    } else if (filtered[0]) {
+      activeInspectedSite = filtered[0].siteId;
+      dd.value = activeInspectedSite;
+    }
+    loadSiteInspector(dd.value, split, false);
+  }
+
+  async function loadSiteInspector(siteId, forceSplit = null, syncDropdown = true) {
+    activeInspectedSite = siteId;
+    if (forceSplit && $('siteSplitFilter').value !== forceSplit) {
+      $('siteSplitFilter').value = forceSplit;
+      populateSiteDropdown();
+    }
+    if (syncDropdown && $('siteSelectDropdown')) {
+      $('siteSelectDropdown').value = siteId;
+    }
+
+    const res = await fetch(`/api/occupancy/site?siteId=${siteId}`);
+    if (!res.ok) return;
+    const detail = await res.json();
+    const st = detail.site;
+    const t0 = detail.waveTelemetry[0];
+    const t3 = detail.waveTelemetry[3];
+
+    $('siteTelemetryStrip').innerHTML = `
+      <div class="vp-pill"><span>Site</span><strong>${st.siteId} (${st.split})</strong></div>
+      <div class="vp-pill"><span>Region</span><strong>${st.region} · ${st.elevationM}m</strong></div>
+      <div class="vp-pill"><span>Canopy W0→W3</span><strong>${Math.round(t0.canopy * 100)}% → ${Math.round(t3.canopy * 100)}%</strong></div>
+      <div class="vp-pill"><span>W3 Outages</span><strong>${t3.outages} / 12</strong></div>
+      <div class="vp-pill"><span>W3 Firmware F2</span><strong>${t3.f2Pct}%</strong></div>
+    `;
+
+    const isCal = st.split === 'CAL';
+    let html = `<table class="data-table"><thead><tr><th>Species</th><th>Guild (Wt)</th><th>W0</th><th>W1</th><th>W2</th><th>W3</th><th>True Δ</th></tr></thead><tbody>`;
+    detail.matrix.forEach((row) => {
+      html += `<tr><td><strong>${row.speciesId}</strong></td><td style="color:var(--ink-secondary)">${row.guild} (w=${row.conservationWeight})</td>`;
+      row.cells.forEach((cell) => {
+        const pct = Math.round(cell.prob * 100);
+        const bg =
+          cell.prob >= 0.65
+            ? 'rgba(28,87,63,0.18)'
+            : cell.prob <= 0.35
+            ? 'rgba(200,75,49,0.13)'
+            : 'rgba(180,123,25,0.14)';
+        const gtTag = isCal ? ` <span style="color:var(--ink-muted);font-weight:400;">[GT:${cell.groundTruth}]</span>` : '';
+        const naiveDot = cell.naiveAny ? '●' : '○';
+        html += `<td class="heat-cell" style="background:${bg}">${pct}% <span title="Naive Reported Detection">${naiveDot}</span>${gtTag}</td>`;
+      });
+      const dCol = row.deltaTrue <= -0.15 ? 'var(--terracotta)' : row.deltaTrue >= 0.1 ? 'var(--pine)' : 'var(--ink-secondary)';
+      html += `<td style="font-family:var(--mono);font-weight:700;color:${dCol}">${row.deltaTrue >= 0 ? '+' : ''}${Math.round(row.deltaTrue * 100)}%</td></tr>`;
+    });
+    html += `</tbody></table>`;
+    $('siteMatrixWrap').innerHTML = html;
   }
 
   function renderBenchmarksView() {
     const b = appState.data.benchmarks;
-    const audit = appState.data.preprocessingAudit;
     const occ = appState.occData;
     if (!b) return;
 
@@ -459,6 +603,7 @@
         <div class="vp-pill"><span>% / Bool Fixed</span><strong>${a.percentScoresNormalized + a.boolStringsNormalized}</strong></div>
         <div class="vp-pill"><span>F2 vs F1 FPR</span><strong>${occ.firmwareStats.F2.fpr}% / ${occ.firmwareStats.F1.fpr}%</strong></div>
       `;
+      window.CanopyEvalCharts.renderCalibrationCurve($('calibCanvas'), occ.cvMetrics);
     }
 
     $('bAuroc').textContent = b.auroc.toFixed(3);
@@ -484,18 +629,10 @@
         const cls = val === 0 ? 'cm-cell-zero' : gt === pred ? 'cm-cell-diag' : 'cm-cell-err';
         html += `<td class="${cls}">${val}</td>`;
       });
-      html += `<td style="font-family:var(--mono);color:var(--emerald);">${b.perClass[gt].f1}%</td></tr>`;
+      html += `<td style="font-family:var(--mono);color:var(--pine);font-weight:700;">${b.perClass[gt].f1}%</td></tr>`;
     });
     html += `</tbody></table>`;
     $('confusionMatrixWrap').innerHTML = html;
-
-    if (audit) {
-      $('preprocessStats').innerHTML = `
-        <div class="vp-pill"><span>OSR Acc</span><strong>${b.overallAccuracy}%</strong></div>
-        <div class="vp-pill"><span>Silhouette</span><strong>${b.clusterSilhouette}</strong></div>
-        <div class="vp-pill"><span>Null-Sensor Safe</span><strong>${audit.missingModalityRecordsPreserved}</strong></div>
-      `;
-    }
   }
 
   function jumpToObservation(obsId) {
@@ -616,6 +753,16 @@
     }
   });
   optCanvas.addEventListener('mouseleave', () => optTip.classList.add('hidden'));
+  optCanvas.addEventListener('click', (e) => {
+    const site = window.CanopyOccupancyViz.findSiteAt(optCanvas, e.clientX, e.clientY);
+    if (site) {
+      loadSiteInspector(site.siteId, 'BLIND');
+      showToast(`Loaded live 10×4 occupancy matrix for ${site.siteId}`);
+    }
+  });
+
+  $('siteSplitFilter').addEventListener('change', populateSiteDropdown);
+  $('siteSelectDropdown').addEventListener('change', (e) => loadSiteInspector(e.target.value, null, false));
 
   // Chaos Dock tactile toggles
   $('btnChaosAudio').addEventListener('click', () => { appState.chaos.dropAudio = !appState.chaos.dropAudio; applyStressTest(); });
@@ -641,16 +788,138 @@
     renderInspector();
   });
 
-  // Play Audio + Click Spectrogram + Interactive Frequency Hover Crosshair!
+  // Play Audio + Click Spectrogram + Animated Equalizer Bars + Frequency Crosshair!
   const specCanvas = $('spectrogramCanvas');
+  let eqTimer = null;
   const triggerPlay = () => {
     const obs = getActiveObservation();
     if (obs?.acoustic && !obs.acoustic.missing) {
       window.CanopySpectrogram.playSignal(obs.acoustic, specCanvas);
+      const eq = $('audioEq');
+      if (eq) {
+        eq.classList.add('playing');
+        if (eqTimer) clearTimeout(eqTimer);
+        eqTimer = setTimeout(() => eq.classList.remove('playing'), 2050);
+      }
     }
   };
   $('btnPlayAudio').addEventListener('click', triggerPlay);
   specCanvas.addEventListener('click', triggerPlay);
+
+  // Fullscreen Camera-Trap Photo Lightbox
+  function openPhotoLightbox() {
+    const obs = getActiveObservation();
+    const src = obs?.visual?.uploadedImgElement?.src || obs?.visual?.assetUrl;
+    if (!src) {
+      showToast('No camera-trap photograph available for this audio-only record.', 'toast-gold');
+      return;
+    }
+    $('lightboxTitle').textContent = obs.title;
+    $('lightboxMeta').textContent = `${obs.visual.imageId} · ${obs.context.siteName} (${obs.context.elevationM}m · ${obs.context.dielPhase})`;
+    $('lightboxImg').src = src;
+    $('lightboxCaption').textContent = obs.visual.visualNotes || '';
+    $('photoLightbox').classList.remove('hidden');
+  }
+  $('btnZoomPhoto').addEventListener('click', openPhotoLightbox);
+  $('cameraCanvas').addEventListener('click', openPhotoLightbox);
+  $('btnCloseLightbox').addEventListener('click', () => $('photoLightbox').classList.add('hidden'));
+  $('photoLightbox').addEventListener('click', (e) => {
+    if (e.target === $('photoLightbox')) $('photoLightbox').classList.add('hidden');
+  });
+
+  // Cover Banner Controls
+  $('btnHideHero').addEventListener('click', () => $('expeditionHero').classList.add('hidden'));
+  $('brandHome').addEventListener('click', () => {
+    $('expeditionHero').classList.remove('hidden');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  $('btnHeroExplore').addEventListener('click', () => {
+    $('expeditionHero').classList.add('hidden');
+    $('mainWorkspace').scrollIntoView({ behavior: 'smooth' });
+  });
+
+  // Naive vs Reality Segmented Switch
+  $('btnViewNaive').addEventListener('click', () => {
+    appState.realityMode = 'naive';
+    renderRealityFlipCards();
+  });
+  $('btnViewTruth').addEventListener('click', () => {
+    appState.realityMode = 'truth';
+    renderRealityFlipCards();
+  });
+
+  // 4-Step Interactive Guided Expedition Tour
+  const TOUR_STEPS = [
+    {
+      title: '1. Open-Set Recognition & Live Bioacoustics',
+      desc: 'Inspecting an unfamiliar nocturnal montane amphibian (OBS-2026-006): Mahalanobis OOD=8.2 exceeds gate τ=5.6, so CanopyOSR refuses forced classification (assigned_species=null) and plays its live harmonic sweep.',
+      run: () => {
+        $('expeditionHero').classList.add('hidden');
+        jumpToObservation('OBS-2026-006');
+        setTimeout(triggerPlay, 220);
+      },
+    },
+    {
+      title: '2. Unsupervised Novelty Clustering & Live Enrollment',
+      desc: 'Bio-verified unknowns cluster cleanly away from abiotic rain/generator noise on the UMAP manifold. Click "Enroll as New Known Species" on any cluster to adapt prototypes live with zero retraining.',
+      run: () => {
+        switchTab('clusters');
+      },
+    },
+    {
+      title: '3. Sampling-Bias Correction & 30-Unit Site Optimizer',
+      desc: 'Toggle "Raw Naive Sensors" vs "Bias-Corrected Reality" to expose SOUTH’s Firmware F2 false-positive boom, CENTRAL’s real canopy extinction, and the exact 30-unit DP plan across 21 BLIND sites (≥2 per region).',
+      run: () => {
+        switchTab('occupancy');
+        appState.realityMode = 'naive';
+        renderRealityFlipCards();
+        setTimeout(() => {
+          appState.realityMode = 'truth';
+          renderRealityFlipCards();
+        }, 1400);
+      },
+    },
+    {
+      title: '4. Publication-Grade Calibration & Research Proof',
+      desc: '5-fold out-of-sample CAL validation achieves 0.951 AUROC, 0.0187 ECE calibration error, 66.1% Brier reduction, and 0 forced-classification violations across all 58,637 cleaned records.',
+      run: () => {
+        switchTab('benchmarks');
+      },
+    },
+  ];
+
+  function showTourStep(idx) {
+    appState.tourStep = idx;
+    const step = TOUR_STEPS[idx];
+    if (!step) return;
+    $('tourCoachbar').classList.remove('hidden');
+    $('tourStepNum').textContent = `STEP ${idx + 1} / ${TOUR_STEPS.length}`;
+    $('tourTitle').textContent = step.title;
+    $('tourDesc').textContent = step.desc;
+    $('btnTourPrev').disabled = idx === 0;
+    $('btnTourNext').textContent = idx === TOUR_STEPS.length - 1 ? 'Finish ✓' : 'Next Step →';
+    step.run();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  const startTour = () => showTourStep(0);
+  $('btnStartTour').addEventListener('click', startTour);
+  $('btnHeroTour').addEventListener('click', startTour);
+  $('btnTourPrev').addEventListener('click', () => {
+    if (appState.tourStep > 0) showTourStep(appState.tourStep - 1);
+  });
+  $('btnTourNext').addEventListener('click', () => {
+    if (appState.tourStep < TOUR_STEPS.length - 1) showTourStep(appState.tourStep + 1);
+    else {
+      $('tourCoachbar').classList.add('hidden');
+      appState.tourStep = -1;
+      showToast('Guided tour complete — try uploading your own file or enrolling a cluster!');
+    }
+  });
+  $('btnTourExit').addEventListener('click', () => {
+    $('tourCoachbar').classList.add('hidden');
+    appState.tourStep = -1;
+  });
   specCanvas.addEventListener('mousemove', (e) => {
     const rect = specCanvas.getBoundingClientRect();
     const xPct = Math.max(0, Math.min(1, (e.clientX - rect.left - rect.width * 0.08) / (rect.width * 0.9)));

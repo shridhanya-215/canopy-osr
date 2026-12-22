@@ -1,87 +1,42 @@
 /**
- * CanopyOSR — Camera-Trap Visual Inspector Canvas Renderer
- * Renders Daylight / Infrared Night / Rain-Fog camera traps with Multi-Animal Bounding Boxes,
- * Grad-CAM Visual Saliency Heatmaps, Blur/Occlusion simulation, AND real user-uploaded images!
+ * CanopyOSR — Authentic Photographic Camera-Trap Inspector
+ * Renders real Nilgiris wildlife camera-trap assets (with automatic preload cache),
+ * user-uploaded photos, multi-animal bounding boxes, Grad-CAM saliency heatmaps,
+ * and live blur / foliage occlusion stress simulation!
  */
 
 window.CanopyVisual = (() => {
-  function drawWildlifeSilhouette(ctx, type, x, y, w, h, isIR) {
-    ctx.save();
-    ctx.translate(x + w / 2, y + h / 2);
-    ctx.fillStyle = isIR ? 'rgba(215, 245, 232, 0.76)' : 'rgba(25, 38, 32, 0.88)';
-    ctx.strokeStyle = isIR ? 'rgba(140, 230, 195, 0.5)' : 'rgba(180, 210, 190, 0.35)';
-    ctx.lineWidth = 1.5;
+  const imageCache = new Map();
 
-    ctx.beginPath();
-    if (type === 'perched_bird') {
-      ctx.ellipse(0, 4, w * 0.28, h * 0.22, -0.3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(w * 0.18, -h * 0.18, w * 0.14, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(-w * 0.22, h * 0.14);
-      ctx.lineTo(-w * 0.44, h * 0.36);
-      ctx.lineTo(-w * 0.14, h * 0.24);
-      ctx.closePath();
-      ctx.fill();
-    } else if (type === 'owl') {
-      ctx.ellipse(0, 6, w * 0.26, h * 0.34, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(0, -h * 0.22, w * 0.22, 0, Math.PI * 2);
-      ctx.fill();
-      // Glowing IR eyes
-      ctx.fillStyle = '#fde047';
-      ctx.beginPath();
-      ctx.arc(-w * 0.08, -h * 0.23, 3.2, 0, Math.PI * 2);
-      ctx.arc(w * 0.08, -h * 0.23, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (type === 'primate') {
-      ctx.ellipse(0, 5, w * 0.26, h * 0.32, 0.15, 0, Math.PI * 2);
-      ctx.fill();
-      // Silver-white mane halo for Lion-tailed Macaque
-      ctx.fillStyle = isIR ? 'rgba(255,255,255,0.9)' : 'rgba(220,232,226,0.85)';
-      ctx.beginPath();
-      ctx.arc(w * 0.06, -h * 0.22, w * 0.22, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#111815';
-      ctx.beginPath();
-      ctx.arc(w * 0.06, -h * 0.22, w * 0.13, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (type === 'ungulate' || type === 'leopard' || type === 'unknown_mammal') {
-      ctx.ellipse(0, 0, w * 0.38, h * 0.22, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(w * 0.32, -h * 0.12, w * 0.13, 0, Math.PI * 2);
-      ctx.fill();
-      // Legs & tail
-      ctx.fillRect(-w * 0.28, h * 0.12, 6, h * 0.30);
-      ctx.fillRect(w * 0.16, h * 0.12, 6, h * 0.30);
-      if (isIR) {
-        ctx.fillStyle = '#38bdf8';
-        ctx.beginPath();
-        ctx.arc(w * 0.36, -h * 0.14, 3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else if (type === 'unknown_frog') {
-      ctx.ellipse(0, 2, w * 0.26, h * 0.20, -0.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(w * 0.20, -h * 0.10, w * 0.14, 0, Math.PI * 2);
-      ctx.fill();
-      // Dorsal crest highlight
-      ctx.strokeStyle = '#fb7185';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(-w * 0.22, -h * 0.04);
-      ctx.quadraticCurveTo(0, -h * 0.26, w * 0.18, -h * 0.12);
-      ctx.stroke();
-    } else {
-      ctx.ellipse(0, 0, w * 0.28, h * 0.28, 0.2, 0, Math.PI * 2);
-      ctx.fill();
+  function getCachedAsset(url, onLoadCallback) {
+    if (!url) return null;
+    if (imageCache.has(url)) {
+      const entry = imageCache.get(url);
+      return entry.loaded ? entry.img : null;
     }
-    ctx.restore();
+    const img = new Image();
+    const entry = { img, loaded: false };
+    imageCache.set(url, entry);
+    img.onload = () => {
+      entry.loaded = true;
+      if (onLoadCallback) onLoadCallback();
+    };
+    img.src = url;
+    return null;
+  }
+
+  function drawCover(ctx, img, W, H) {
+    const imgRatio = img.width / Math.max(1, img.height);
+    const canvasRatio = W / H;
+    let sx = 0, sy = 0, sw = img.width, sh = img.height;
+    if (imgRatio > canvasRatio) {
+      sw = img.height * canvasRatio;
+      sx = (img.width - sw) / 2;
+    } else {
+      sh = img.width / canvasRatio;
+      sy = (img.height - sh) / 2;
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
   }
 
   function renderCameraFrame(canvas, visual, context, { showBbox = true, showSaliency = false, stressBlur = false } = {}) {
@@ -91,98 +46,54 @@ window.CanopyVisual = (() => {
     ctx.clearRect(0, 0, W, H);
 
     if (!visual || visual.missing) {
-      ctx.fillStyle = '#0c1f18';
+      ctx.fillStyle = '#efeae0';
       ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = '#2a5c48';
-      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = '#c9bfae';
+      ctx.setLineDash([6, 5]);
       ctx.strokeRect(18, 18, W - 36, H - 36);
       ctx.setLineDash([]);
-      ctx.fillStyle = '#eab308';
-      ctx.font = 'bold 14px Menlo, monospace';
+      ctx.fillStyle = '#b47b19';
+      ctx.font = 'bold 13px Menlo, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('CAMERA-TRAP MODALITY ABSENT (AUDIO-ONLY)', W / 2, H / 2 - 8);
-      ctx.fillStyle = '#8fb0a1';
+      ctx.fillText('CAMERA TRAP OFFLINE · AUDIO-ONLY MODE', W / 2, H / 2 - 6);
+      ctx.fillStyle = '#56685e';
       ctx.font = '12px sans-serif';
-      ctx.fillText('Resilient Fusion shifted 100% weight to Acoustic + Ecological Priors', W / 2, H / 2 + 16);
+      ctx.fillText('Fusion marginalized absent camera channel cleanly (0% visual weight)', W / 2, H / 2 + 16);
       return;
     }
 
     const isIR = visual.lighting === 'infrared_night';
-    const isRain = visual.lighting === 'rain_fog';
+    const photo =
+      visual.uploadedImgElement ||
+      getCachedAsset(visual.assetUrl, () =>
+        renderCameraFrame(canvas, visual, context, { showBbox, showSaliency, stressBlur })
+      );
 
     ctx.save();
-    if (stressBlur || visual.blurScore < 0.32) {
-      ctx.filter = 'blur(3.2px)';
+    if (stressBlur || visual.blurScore < 0.30) {
+      ctx.filter = 'blur(4px) contrast(0.9)';
     }
 
-    // If user uploaded a real image, draw it!
-    if (visual.uploadedImgElement) {
-      ctx.drawImage(visual.uploadedImgElement, 0, 0, W, H);
+    if (photo) {
+      drawCover(ctx, photo, W, H);
     } else {
-      // Procedural atmospheric Nilgiris forest camera-trap backdrop
-      const grad = ctx.createLinearGradient(0, 0, 0, H);
-      if (isIR) {
-        grad.addColorStop(0, '#071412');
-        grad.addColorStop(0.55, '#132824');
-        grad.addColorStop(1, '#091714');
-      } else if (isRain) {
-        grad.addColorStop(0, '#182b27');
-        grad.addColorStop(1, '#0c1a16');
-      } else {
-        grad.addColorStop(0, '#1b3d2f');
-        grad.addColorStop(0.55, '#102920');
-        grad.addColorStop(1, '#0a1c15');
-      }
+      // Smooth loading placeholder while photographic asset decodes (<10ms)
+      ctx.fillStyle = '#192922';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#9bb5a6';
+      ctx.font = '11px Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Loading camera-trap asset…', W / 2, H / 2);
+    }
+
+    // Simulated foreground foliage occlusion when stressed or heavily occluded
+    if (stressBlur || visual.occlusionRatio > 0.68) {
+      const grad = ctx.createLinearGradient(W * 0.45, 0, W, H);
+      grad.addColorStop(0, 'rgba(14, 28, 20, 0)');
+      grad.addColorStop(0.55, 'rgba(14, 28, 20, 0.72)');
+      grad.addColorStop(1, 'rgba(10, 22, 16, 0.92)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, W, H);
-
-      // Forest tree trunks / shola branches
-      ctx.strokeStyle = isIR ? 'rgba(130, 190, 175, 0.16)' : 'rgba(9, 22, 16, 0.55)';
-      ctx.lineWidth = 14;
-      [60, 175, 390, 495].forEach((tx, idx) => {
-        ctx.beginPath();
-        ctx.moveTo(tx, H);
-        ctx.lineTo(tx + (idx % 2 ? 22 : -18), 0);
-        ctx.stroke();
-      });
-
-      // Canopy branch across mid-frame
-      ctx.strokeStyle = isIR ? 'rgba(145, 200, 185, 0.26)' : 'rgba(20, 42, 31, 0.8)';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.moveTo(0, H * 0.62);
-      ctx.quadraticCurveTo(W * 0.48, H * 0.50, W, H * 0.66);
-      ctx.stroke();
-
-      // Render animals inside bounding boxes
-      (visual.bboxes || []).forEach((b) => {
-        drawWildlifeSilhouette(ctx, visual.silhouetteType, b.x * W, b.y * H, b.w * W, b.h * H, isIR);
-      });
-
-      // Rain streaks or fog mist
-      if (isRain) {
-        ctx.strokeStyle = 'rgba(200, 230, 225, 0.22)';
-        ctx.lineWidth = 1;
-        for (let i = 0; i < 65; i++) {
-          const rx = (i * 47) % W;
-          const ry = (i * 29) % H;
-          ctx.beginPath();
-          ctx.moveTo(rx, ry);
-          ctx.lineTo(rx - 8, ry + 24);
-          ctx.stroke();
-        }
-      }
-    }
-
-    // Occluding foliage foreground when stress-tested or heavily occluded
-    if (stressBlur || visual.occlusionRatio > 0.65) {
-      ctx.fillStyle = 'rgba(8, 22, 16, 0.62)';
-      ctx.beginPath();
-      ctx.moveTo(W * 0.52, H);
-      ctx.quadraticCurveTo(W * 0.68, H * 0.32, W, H * 0.25);
-      ctx.lineTo(W, H);
-      ctx.closePath();
-      ctx.fill();
     }
     ctx.restore();
 
@@ -191,56 +102,62 @@ window.CanopyVisual = (() => {
       visual.bboxes.forEach((b) => {
         const cx = (b.x + b.w / 2) * W;
         const cy = (b.y + b.h / 2) * H;
-        const rad = Math.max(b.w * W, b.h * H) * 0.72;
+        const rad = Math.max(b.w * W, b.h * H) * 0.75;
         const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
-        g.addColorStop(0, 'rgba(251, 113, 133, 0.58)');
+        g.addColorStop(0, 'rgba(200, 75, 49, 0.62)');
         g.addColorStop(0.5, 'rgba(234, 179, 8, 0.34)');
-        g.addColorStop(1, 'rgba(52, 211, 153, 0)');
+        g.addColorStop(1, 'rgba(30, 77, 56, 0)');
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, W, H);
       });
     }
 
-    // Multi-Animal Bounding Boxes
+    // Crisp Corner-Bracket Multi-Animal Detector Boxes
     if (showBbox && (visual.bboxes || []).length > 0) {
-      const boxColor = visual.mahalanobisDist >= 5.6 ? '#fb7185' : '#34d399';
+      const isNovel = (visual.mahalanobisDist || 0) >= 5.6;
+      const boxColor = isNovel ? '#ff6b4a' : '#4ade80';
       visual.bboxes.forEach((b) => {
         const bx = b.x * W;
         const by = b.y * H;
         const bw = b.w * W;
         const bh = b.h * H;
+
         ctx.strokeStyle = boxColor;
         ctx.lineWidth = 2;
         ctx.strokeRect(bx, by, bw, bh);
 
-        const label = `${b.label} ${(b.conf * 100).toFixed(0)}%`;
+        const label = `${b.label} · ${(b.conf * 100).toFixed(0)}%`;
         ctx.font = 'bold 10.5px Menlo, monospace';
-        const tw = ctx.measureText(label).width + 10;
+        const tw = ctx.measureText(label).width + 12;
+        ctx.fillStyle = 'rgba(16, 28, 22, 0.88)';
+        ctx.fillRect(bx, Math.max(2, by - 18), tw, 17);
+        ctx.strokeStyle = boxColor;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, Math.max(2, by - 18), tw, 17);
         ctx.fillStyle = boxColor;
-        ctx.fillRect(bx, Math.max(2, by - 16), tw, 15);
-        ctx.fillStyle = '#051510';
         ctx.textAlign = 'left';
-        ctx.fillText(label, bx + 5, Math.max(13, by - 5));
+        ctx.fillText(label, bx + 6, Math.max(14, by - 6));
       });
     }
 
-    // Camera-Trap Telemetry Stamp Bar
-    ctx.fillStyle = 'rgba(4, 13, 10, 0.78)';
-    ctx.fillRect(0, H - 22, W, 22);
-    ctx.fillStyle = '#a7f3d0';
-    ctx.font = '10px Menlo, monospace';
+    // Authentic Trail-Camera EXIF Telemetry Footer Bar
+    ctx.fillStyle = 'rgba(15, 24, 20, 0.84)';
+    ctx.fillRect(0, H - 24, W, 24);
+    ctx.fillStyle = '#e8e2d5';
+    ctx.font = '10.5px Menlo, monospace';
     ctx.textAlign = 'left';
     ctx.fillText(
-      `CAM: ${visual.imageId}  |  ${isIR ? 'IR-NIGHT' : 'RGB-DAY'}  |  ${context?.siteId || 'SITE'} ${context?.elevationM || ''}m`,
+      `${visual.imageId}  |  ${isIR ? 'IR-NOCTURNAL' : 'RGB-DAY'}  |  ${context?.siteId || 'FIELD'} · ${context?.elevationM || ''}m`,
       10,
-      H - 7
+      H - 8
     );
     ctx.textAlign = 'right';
-    ctx.fillText(`${context?.tempC ?? 12}°C · ${context?.weather || 'field'}`, W - 10, H - 7);
+    ctx.fillStyle = '#c9d6cf';
+    ctx.fillText(`${context?.tempC ?? 12}°C · ${context?.dielPhase || 'field'}`, W - 10, H - 8);
   }
 
   /**
-   * Analyze a real uploaded image (Laplacian-like edge sharpness proxy + center subject box)
+   * Real uploaded image sharpness analyzer
    */
   function analyzeUploadedImage(file) {
     return new Promise((resolve, reject) => {
@@ -254,7 +171,6 @@ window.CanopyVisual = (() => {
         tctx.drawImage(img, 0, 0, 160, 120);
         const pixels = tctx.getImageData(0, 0, 160, 120).data;
 
-        // Compute gradient magnitude sharpness proxy & brightness
         let gradSum = 0;
         let brightSum = 0;
         for (let y = 1; y < 119; y++) {
@@ -268,10 +184,8 @@ window.CanopyVisual = (() => {
           }
         }
         const n = 158 * 118;
-        const avgGrad = gradSum / n;
-        const avgBright = brightSum / n;
-        const blurScore = Number(Math.max(0.18, Math.min(0.96, avgGrad / 26)).toFixed(2));
-        const isNight = avgBright < 75;
+        const blurScore = Number(Math.max(0.18, Math.min(0.96, gradSum / n / 26)).toFixed(2));
+        const isNight = brightSum / n < 75;
 
         resolve({
           imageId: file.name,
@@ -279,10 +193,9 @@ window.CanopyVisual = (() => {
           occlusionRatio: blurScore < 0.4 ? 0.55 : 0.18,
           animalDetectionsCount: 1,
           lighting: isNight ? 'infrared_night' : 'daylight',
-          silhouetteType: 'uploaded',
-          visualNotes: `Real uploaded camera-trap frame (${img.width}x${img.height}, sharpness=${blurScore}, ${isNight ? 'low-light/IR' : 'daylight'}).`,
+          visualNotes: `Uploaded camera-trap photo (${img.width}x${img.height}, sharpness=${blurScore}).`,
           mahalanobisDist: isNight ? 6.8 : 2.1,
-          bboxes: [{ x: 0.26, y: 0.24, w: 0.48, h: 0.52, label: 'Detected Subject', conf: Math.max(0.55, blurScore) }],
+          bboxes: [{ x: 0.24, y: 0.22, w: 0.52, h: 0.54, label: 'Detected Subject', conf: Math.max(0.55, blurScore) }],
           topKKnown: isNight
             ? { sp_brown_wood_owl: 0.31, sp_indian_leopard: 0.26, sp_nilgiri_bush_frog: 0.18 }
             : { sp_nilgiri_laughingthrush: 0.72, sp_lion_tailed_macaque: 0.18, sp_nilgiri_tahr: 0.10 },
@@ -294,8 +207,5 @@ window.CanopyVisual = (() => {
     });
   }
 
-  return {
-    renderCameraFrame,
-    analyzeUploadedImage,
-  };
+  return { renderCameraFrame, analyzeUploadedImage };
 })();

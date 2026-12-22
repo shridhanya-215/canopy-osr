@@ -36,6 +36,7 @@ const PHASE_1_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-001.jpg',
+      assetUrl: '/assets/cameras/nilgiri_laughingthrush.jpg',
       blurScore: 0.89,
       occlusionRatio: 0.14,
       animalDetectionsCount: 2,
@@ -82,6 +83,7 @@ const PHASE_1_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-002.jpg',
+      assetUrl: '/assets/cameras/lion_tailed_macaque.jpg',
       blurScore: 0.84,
       occlusionRatio: 0.22,
       animalDetectionsCount: 3,
@@ -118,6 +120,7 @@ const PHASE_1_OBSERVATIONS = [
     acoustic: null, // MISSING ACOUSTIC MODALITY!
     visual: {
       imageId: 'CAM-003.jpg',
+      assetUrl: '/assets/cameras/nilgiri_tahr.jpg',
       blurScore: 0.91,
       occlusionRatio: 0.08,
       animalDetectionsCount: 2,
@@ -195,6 +198,7 @@ const PHASE_1_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-005.jpg',
+      assetUrl: '/assets/cameras/brown_wood_owl_ir.jpg',
       blurScore: 0.72,
       occlusionRatio: 0.25,
       animalDetectionsCount: 1,
@@ -242,6 +246,7 @@ const PHASE_1_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-006.jpg',
+      assetUrl: '/assets/cameras/unknown_montane_amphibian_ir.jpg',
       blurScore: 0.78,
       occlusionRatio: 0.18,
       animalDetectionsCount: 1,
@@ -320,6 +325,7 @@ const PHASE_1_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-008.jpg',
+      assetUrl: '/assets/cameras/unknown_montane_amphibian_ir.jpg',
       blurScore: 0.74,
       occlusionRatio: 0.24,
       animalDetectionsCount: 1,
@@ -367,6 +373,7 @@ const PHASE_1_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-009.jpg',
+      assetUrl: '/assets/cameras/unknown_nocturnal_viverrid_ir.jpg',
       blurScore: 0.81,
       occlusionRatio: 0.19,
       animalDetectionsCount: 1,
@@ -401,6 +408,7 @@ const PHASE_1_OBSERVATIONS = [
     acoustic: null,
     visual: {
       imageId: 'CAM-010.jpg',
+      assetUrl: '/assets/cameras/unknown_nocturnal_viverrid_ir.jpg',
       blurScore: 0.79,
       occlusionRatio: 0.21,
       animalDetectionsCount: 1,
@@ -447,6 +455,7 @@ const PHASE_1_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-011.jpg',
+      assetUrl: '/assets/cameras/leopard_motion_blur_ir.jpg',
       blurScore: 0.46,
       occlusionRatio: 0.44,
       animalDetectionsCount: 1,
@@ -490,6 +499,7 @@ const PHASE_1_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-012.jpg',
+      assetUrl: '/assets/cameras/nilgiri_laughingthrush.jpg',
       blurScore: 0.78,
       occlusionRatio: 0.26,
       animalDetectionsCount: 2,
@@ -538,6 +548,7 @@ const PHASE_1_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-013.jpg',
+      assetUrl: '/assets/cameras/monsoon_rain_empty.jpg',
       blurScore: 0.22,
       occlusionRatio: 0.85,
       animalDetectionsCount: 0,
@@ -612,6 +623,7 @@ const PHASE_1_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-015.jpg',
+      assetUrl: '/assets/cameras/monsoon_rain_empty.jpg',
       blurScore: 0.41,
       occlusionRatio: 0.65,
       animalDetectionsCount: 0,
@@ -657,6 +669,7 @@ const PHASE_1_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-016.jpg',
+      assetUrl: '/assets/cameras/leopard_motion_blur_ir.jpg',
       blurScore: 0.21,
       occlusionRatio: 0.79,
       animalDetectionsCount: 1,
@@ -702,6 +715,7 @@ const PHASE_1_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-017.jpg',
+      assetUrl: '/assets/cameras/lion_tailed_macaque.jpg',
       blurScore: 0.86,
       occlusionRatio: 0.16,
       animalDetectionsCount: 1,
@@ -745,6 +759,7 @@ const PHASE_1_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-018.jpg',
+      assetUrl: '/assets/cameras/nilgiri_laughingthrush.jpg',
       blurScore: 0.82,
       occlusionRatio: 0.19,
       animalDetectionsCount: 1,
@@ -798,6 +813,7 @@ const PHASE_2_OBSERVATIONS = [
     },
     visual: {
       imageId: 'CAM-P2-101.jpg',
+      assetUrl: '/assets/cameras/brown_wood_owl_ir.jpg',
       blurScore: 0.77,
       occlusionRatio: 0.16,
       animalDetectionsCount: 1,
