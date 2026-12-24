@@ -1,5 +1,7 @@
 /**
- * CanopyOSR — Western Ghats Living Observatory & Acoustic-Visual Lab Controller
+ * CanopyOSR — Live Western Ghats Biodiversity Observatory Controller
+ * Real-time Mac Mic 60fps FFT Scanner, Drag-Drop Photo/Audio Inference,
+ * Interactive 30-Unit Mission Cart Builder, Live Streaming Telemetry & Safari Audio!
  */
 
 (() => {
@@ -7,13 +9,17 @@
     data: null,
     occData: null,
     budget: 30,
-    mapMode: 'truth', // 'naive' | 'truth'
-    waveIdx: 3, // 0..3
+    mapMode: 'truth',
+    waveIdx: 3,
     showRoute: true,
     mapSplit: 'ALL',
     selectedSiteId: 'SITE-114',
+    missionCart: new Set(),
     timelineTimer: null,
+    liveFeedOn: true,
+    liveFeedTimer: null,
 
+    liveUploads: [], // User's real live mic & dropped photo captures!
     selectedObsId: 'OBS-001',
     activeObsOverride: null,
     filterState: 'ALL',
@@ -37,7 +43,7 @@
       el.style.opacity = '0';
       el.style.transition = 'opacity 0.25s ease';
       setTimeout(() => el.remove(), 260);
-    }, 2800);
+    }, 2900);
   }
 
   function shortStateLabel(state) {
@@ -50,6 +56,10 @@
     }
   }
 
+  function allObservations() {
+    return [...appState.liveUploads, ...(appState.data?.observations || [])];
+  }
+
   async function fetchAllData() {
     const [res, occRes] = await Promise.all([
       fetch(`/api/state?oodThreshold=${appState.oodThreshold}&phase2=false`),
@@ -58,29 +68,93 @@
     appState.data = await res.json();
     appState.occData = await occRes.json();
 
-    if (!appState.data.observations.some((o) => o.observationId === appState.selectedObsId)) {
-      appState.selectedObsId = appState.data.observations[0]?.observationId;
+    // Seed interactive mission cart with DP optimal portfolio initially
+    if (appState.missionCart.size === 0 && appState.occData?.optimizer?.selectedSites) {
+      appState.occData.optimizer.selectedSites.forEach((s) => appState.missionCart.add(s.siteId));
+    }
+    if (!allObservations().some((o) => o.observationId === appState.selectedObsId)) {
+      appState.selectedObsId = allObservations()[0]?.observationId;
     }
     appState.activeObsOverride = null;
     renderAll();
+    startLiveTelemetryTicker();
   }
 
   async function fetchOccupancyBudget() {
     const res = await fetch(`/api/occupancy?budget=${appState.budget}&minPerRegion=2`);
     appState.occData = await res.json();
     $('btnDlOptSites').href = `/api/export/optimal-sites-csv?budget=${appState.budget}`;
-    window.CanopyObservatoryMap.update({ occData: appState.occData });
-    renderObservatoryPanels();
+    appState.missionCart = new Set(appState.occData.optimizer.selectedSites.map((s) => s.siteId));
+    window.CanopyObservatoryMap.update({ occData: appState.occData, missionCartIds: appState.missionCart });
+    renderMissionCartUI();
+    renderResearchView();
   }
 
   // =========================================================================
-  // VIEW 1: ANIMATED 120-STATION LIVING OBSERVATORY
+  // LIVE STREAMING TELEMETRY PING LOOP (MAKES THE OBSERVATORY FEEL ALIVE!)
   // =========================================================================
+  function startLiveTelemetryTicker() {
+    if (appState.liveFeedTimer) clearInterval(appState.liveFeedTimer);
+    appState.liveFeedTimer = setInterval(() => {
+      if (!appState.liveFeedOn || !appState.occData?.stationMapData) return;
+      const stations = appState.occData.stationMapData;
+      const pick = stations[Math.floor(Math.random() * stations.length)];
+      const w3 = pick.waves[3];
+      window.CanopyObservatoryMap.update({ livePingSiteId: pick.siteId, livePingTime: performance.now() });
+      const status =
+        w3.outages >= 3
+          ? `sensor outage compensated (${w3.outages}/12 dead)`
+          : w3.f2Pct >= 80
+          ? `F2 false-positive filter active · true occ ${Math.round(w3.trueOcc * 100)}%`
+          : `true occupancy ${Math.round(w3.trueOcc * 100)}% · canopy ${Math.round(w3.canopy * 100)}%`;
+      $('liveTickerMsg').textContent = `${pick.siteId} (${pick.region} · ${pick.elevationM}m): ${status}`;
+    }, 3200);
+  }
+
+  // =========================================================================
+  // INTERACTIVE 30-UNIT EXPEDITION MISSION CART BUILDER
+  // =========================================================================
+  function renderMissionCartUI() {
+    const occ = appState.occData;
+    if (!occ) return;
+    const allBlind = occ.optimizer.allBlindSites || [];
+    const picked = allBlind.filter((s) => appState.missionCart.has(s.siteId));
+
+    const totalCost = picked.reduce((a, s) => a + s.auditCost, 0);
+    const totalVal = picked.reduce((a, s) => a + s.verificationValue, 0);
+    const regCounts = { NORTH: 0, CENTRAL: 0, SOUTH: 0 };
+    picked.forEach((s) => regCounts[s.region]++);
+
+    const pct = Math.min(100, (totalCost / appState.budget) * 100);
+    $('mcBudgetText').textContent = `${totalCost} / ${appState.budget} units · Val ${totalVal.toFixed(1)}`;
+    $('mcBudgetText').style.color = totalCost > appState.budget ? '#c84b31' : '#19543c';
+    $('mcBudgetFill').style.width = `${pct}%`;
+    $('mcBudgetFill').style.background = totalCost > appState.budget ? '#c84b31' : '#19543c';
+
+    $('mcQuotaRow').innerHTML = ['NORTH', 'CENTRAL', 'SOUTH']
+      .map((r) => `<span class="mc-q ${regCounts[r] >= 2 ? 'ok' : 'miss'}">${r[0]}: ${regCounts[r]} ${regCounts[r] >= 2 ? '✓' : '(<2)'}</span>`)
+      .join('') + `<span class="mc-q">${picked.length} sites</span>`;
+
+    // Update Add/Remove button for currently inspected station
+    const btn = $('btnToggleSiteInCart');
+    const st = allBlind.find((s) => s.siteId === appState.selectedSiteId);
+    if (!st) {
+      btn.textContent = 'CAL (Ref)';
+      btn.disabled = true;
+    } else {
+      btn.disabled = false;
+      const inCart = appState.missionCart.has(st.siteId);
+      btn.textContent = inCart ? `✓ In Plan (-${st.auditCost})` : `+ Plan (+${st.auditCost})`;
+      btn.className = `btn btn-xs ${inCart ? 'btn-pine' : 'btn-outline'}`;
+    }
+
+    window.CanopyObservatoryMap.update({ missionCartIds: new Set(appState.missionCart) });
+  }
+
   function renderObservatoryPanels() {
     const occ = appState.occData;
     if (!occ) return;
 
-    // Start/Update live animated 120-station canvas
     window.CanopyObservatoryMap.start($('observatoryMapCanvas'), {
       occData: occ,
       waveIdx: appState.waveIdx,
@@ -88,9 +162,9 @@
       showRoute: appState.showRoute,
       splitFilter: appState.mapSplit,
       selectedSiteId: appState.selectedSiteId,
+      missionCartIds: new Set(appState.missionCart),
     });
 
-    // Populate quick site selector (all 120 sites)
     const sel = $('quickSiteSelect');
     if (sel.options.length === 0 && occ.siteIndex) {
       sel.innerHTML = occ.siteIndex
@@ -98,9 +172,10 @@
         .join('');
     }
     sel.value = appState.selectedSiteId;
+    renderMissionCartUI();
     loadStationDrawer(appState.selectedSiteId);
 
-    // 3 Regional Cards
+    // 3 Regional Discovery Cards
     const grid = $('regionCardsGrid');
     grid.innerHTML = occ.regions
       .map((r) => {
@@ -118,7 +193,7 @@
               <span class="region-name">${r.region} Region</span>
               <span class="diag-pill ${cls}">${r.badge}</span>
             </div>
-            <div class="plot-box"><canvas id="regCanvas-${r.region}" width="360" height="150"></canvas></div>
+            <div class="plot-box"><canvas id="regCanvas-${r.region}" width="360" height="145"></canvas></div>
             <div class="region-stat-strip">
               <div class="vp-pill"><span>True Δ</span><strong>${dTrue}</strong></div>
               <div class="vp-pill"><span>Naive Δ</span><strong style="color:#64748b">${dNaive}</strong></div>
@@ -132,24 +207,13 @@
       const c = document.getElementById(`regCanvas-${r.region}`);
       if (c) window.CanopyOccupancyViz.renderRegionTrend(c, r);
     });
-
-    // Species Divergence Butterfly + 30-Unit Optimizer
-    window.CanopyOccupancyViz.renderSpeciesDivergence($('speciesDivCanvas'), occ.species);
-    const opt = occ.optimizer;
-    $('quotaStrip').innerHTML = `
-      <span class="quota-pill ok">Cost ${opt.totalCost}/${opt.budget}</span>
-      <span class="quota-pill ok">NORTH ${opt.regionCounts.NORTH} (≥2 ✓)</span>
-      <span class="quota-pill ok">CENTRAL ${opt.regionCounts.CENTRAL} (≥2 ✓)</span>
-      <span class="quota-pill ok">SOUTH ${opt.regionCounts.SOUTH} (≥2 ✓)</span>
-      <span class="quota-pill">Value ${opt.totalValue}</span>
-    `;
-    window.CanopyOccupancyViz.renderOptimizerScatter($('optimizerCanvas'), opt);
   }
 
   async function loadStationDrawer(siteId) {
     appState.selectedSiteId = siteId;
     window.CanopyObservatoryMap.update({ selectedSiteId: siteId });
     if ($('quickSiteSelect')) $('quickSiteSelect').value = siteId;
+    renderMissionCartUI();
 
     const res = await fetch(`/api/occupancy/site?siteId=${siteId}`);
     if (!res.ok) return;
@@ -157,9 +221,8 @@
     const st = detail.site;
     const t0 = detail.waveTelemetry[0];
     const t3 = detail.waveTelemetry[3];
-    const isOpt = (appState.occData?.optimizer?.selectedSites || []).some((s) => s.siteId === siteId);
 
-    $('drawerSplitBadge').textContent = `${st.split} STATION · ${isOpt ? '★ SELECTED IN 30-UNIT PLAN' : 'MONITORED'}`;
+    $('drawerSplitBadge').textContent = `${st.split} STATION · ${appState.missionCart.has(siteId) ? '★ IN EXPEDITION PLAN' : 'CLICK + PLAN TO ADD'}`;
     $('drawerSiteTitle').textContent = `${st.siteId} · ${st.region} (${st.elevationM}m)`;
 
     $('drawerKpis').innerHTML = `
@@ -187,25 +250,25 @@
   }
 
   // =========================================================================
-  // VIEW 2: PHOTOGRAPHIC FILMSTRIP + ACOUSTIC-VISUAL LAB
+  // WORKSPACE 2: LIVE FIELD SCANNER (MIC + DRAG-DROP + 12 UNIQUE CAPTURES)
   // =========================================================================
   function getBaseObs() {
-    if (!appState.data) return null;
-    return appState.data.observations.find((o) => o.observationId === appState.selectedObsId) || appState.data.observations[0];
+    const list = allObservations();
+    return list.find((o) => o.observationId === appState.selectedObsId) || list[0];
   }
   function getActiveObs() {
     return appState.activeObsOverride || getBaseObs();
   }
 
   function renderFilmstrip() {
-    if (!appState.data) return;
-    const c = appState.data.counts;
-    $('kpiUnfamiliar').textContent = c.unfamiliar;
-    $('kpiKnown').textContent = c.known;
-    $('kpiAmbiguous').textContent = c.ambiguous;
-    $('kpiNoise').textContent = c.noise;
+    const all = allObservations();
+    if (!all.length) return;
+    $('kpiUnfamiliar').textContent = all.filter((o) => o.computed.decisionState === 'POTENTIALLY_UNFAMILIAR_BIOLOGICAL').length;
+    $('kpiKnown').textContent = all.filter((o) => o.computed.decisionState === 'KNOWN_SPECIES').length;
+    $('kpiAmbiguous').textContent = all.filter((o) => o.computed.decisionState === 'AMBIGUOUS_LOW_CONFIDENCE').length;
+    $('kpiNoise').textContent = all.filter((o) => o.computed.decisionState === 'ENVIRONMENTAL_NOISE_ARTEFACT').length;
 
-    const list = appState.data.observations.filter(
+    const list = all.filter(
       (o) => appState.filterState === 'ALL' || o.computed.decisionState === appState.filterState
     );
 
@@ -213,9 +276,10 @@
       .map((obs) => {
         const sel = obs.observationId === appState.selectedObsId ? 'selected' : '';
         const st = obs.computed.decisionState;
+        const imgSrc = obs.visual?.uploadedImgElement?.src || obs.visual?.assetUrl || '/assets/cameras/nilgiri_laughingthrush.jpg';
         return `
           <div class="spec-card ${sel}" data-id="${obs.observationId}">
-            <img src="${obs.visual?.assetUrl || '/assets/cameras/monsoon_rain_empty.jpg'}" alt="${obs.title}" />
+            <img src="${imgSrc}" alt="${obs.title}" />
             <div class="spec-card-meta">
               <div class="spec-card-top">
                 <span class="state-badge st-${st}">${shortStateLabel(st)}</span>
@@ -285,22 +349,21 @@
       $('obsSpeciesText').style.color = '#b47b19';
     }
 
-    // Sync native HTML5 audio player cleanly (guaranteed Safari fallback!)
     const nativeEl = $('nativeAudioBar');
     if (obs.acoustic && !obs.acoustic.missing && obs.acoustic.audioUrl) {
-      if (!nativeEl.src.endsWith(obs.acoustic.audioUrl)) {
-        nativeEl.src = obs.acoustic.audioUrl;
-      }
+      if (!nativeEl.src.endsWith(obs.acoustic.audioUrl)) nativeEl.src = obs.acoustic.audioUrl;
       nativeEl.classList.remove('hidden');
     } else {
       nativeEl.removeAttribute('src');
       nativeEl.classList.add('hidden');
     }
 
-    window.CanopySpectrogram.renderSpectrogram($('spectrogramCanvas'), obs.acoustic, {
-      showSaliency: appState.toggles.audioSaliency,
-      noiseLevel: appState.chaos.noisePct / 100,
-    });
+    if (!window.CanopyLiveMic.isActive()) {
+      window.CanopySpectrogram.renderSpectrogram($('spectrogramCanvas'), obs.acoustic, {
+        showSaliency: appState.toggles.audioSaliency,
+        noiseLevel: appState.chaos.noisePct / 100,
+      });
+    }
 
     window.CanopyVisual.renderCameraFrame($('cameraCanvas'), obs.visual, obs.context, {
       showBbox: appState.toggles.visualBbox,
@@ -313,14 +376,14 @@
         ? `<div class="vp-pill"><span>SNR</span><strong>${obs.acoustic.snrDb} dB</strong></div>
            <div class="vp-pill"><span>Bio Gate</span><strong>${Math.round(obs.acoustic.bioSignalProb * 100)}%</strong></div>
            <div class="vp-pill"><span>Sources</span><strong>${obs.acoustic.overlappingSourcesCount}</strong></div>`
-        : `<div class="vp-pill"><span>Acoustic Channel</span><strong style="color:#b47b19">OFFLINE (Marginalized)</strong></div>`;
+        : `<div class="vp-pill"><span>Acoustic Channel</span><strong style="color:#b47b19">OFFLINE</strong></div>`;
 
     $('visualStats').innerHTML =
       obs.visual && !obs.visual.missing
         ? `<div class="vp-pill"><span>Sharpness</span><strong>${Math.round(obs.visual.blurScore * 100)}%</strong></div>
            <div class="vp-pill"><span>Occlusion</span><strong>${Math.round(obs.visual.occlusionRatio * 100)}%</strong></div>
            <div class="vp-pill"><span>Animals</span><strong>${obs.visual.animalDetectionsCount}</strong></div>`
-        : `<div class="vp-pill"><span>Camera Channel</span><strong style="color:#b47b19">OFFLINE (Marginalized)</strong></div>`;
+        : `<div class="vp-pill"><span>Camera Channel</span><strong style="color:#b47b19">OFFLINE</strong></div>`;
 
     $('mConf').textContent = `${Math.round(c.calibratedConfidence * 100)}%`;
     $('mOod').textContent = c.effectiveOod.toFixed(2);
@@ -337,8 +400,7 @@
       <div class="fusion-row">
         <div class="fusion-row-head"><span>Mahalanobis OOD (Gate τ=${appState.oodThreshold})</span><strong>${c.effectiveOod.toFixed(2)}</strong></div>
         <div class="bar-track"><div class="bar-fill ${c.effectiveOod >= appState.oodThreshold ? 'coral' : ''}" style="width:${Math.min(100, c.effectiveOod * 10)}%"></div></div>
-      </div>
-    `;
+      </div>`;
     post.forEach(([spId, prob]) => {
       fHtml += `
         <div class="fusion-row">
@@ -356,7 +418,7 @@
   }
 
   // =========================================================================
-  // VIEW 3: UNKNOWN DISCOVERY & LIVE PROTOTYPE ENROLLMENT
+  // WORKSPACE 3: SPECIES DISCOVERY
   // =========================================================================
   function renderClustersView() {
     window.CanopyClusterViz.render($('umapCanvas'), appState.data, appState.selectedClusterId);
@@ -369,7 +431,7 @@
 
     const list = $('clusterCardList');
     if (appState.data.clusters.length === 0) {
-      list.innerHTML = '<div style="color:var(--ink-3);font-size:12px;">All candidate clusters enrolled! Click ↺ Reset to replay.</div>';
+      list.innerHTML = '<div style="color:var(--ink-3);font-size:12px;">All unknown clusters enrolled! Click ↺ Reset to replay.</div>';
       return;
     }
 
@@ -390,8 +452,7 @@
         <button class="btn btn-pine btn-xs btn-full btn-enroll" data-cluster="${cl.clusterId}" data-label="${cl.label.replace(/"/g, '&quot;')}">
           ✦ Enroll as New Known Species
         </button>
-      </div>
-    `
+      </div>`
       )
       .join('');
 
@@ -418,7 +479,7 @@
   }
 
   // =========================================================================
-  // VIEW 4: DATASETS & RESEARCH PROOF
+  // WORKSPACE 4: ANALYTICS & DATA
   // =========================================================================
   function renderResearchView() {
     const b = appState.data.benchmarks;
@@ -431,7 +492,17 @@
     $('occBrier').textContent = `-${occ.cvMetrics.brierReductionPct}%`;
     $('bViolations').textContent = b.forcedViolations;
 
-    // 6-CSV Dataset Transparency Grid
+    window.CanopyOccupancyViz.renderSpeciesDivergence($('speciesDivCanvas'), occ.species);
+    const opt = occ.optimizer;
+    $('quotaStrip').innerHTML = `
+      <span class="quota-pill ok">Cost ${opt.totalCost}/${opt.budget}</span>
+      <span class="quota-pill ok">NORTH ${opt.regionCounts.NORTH} ✓</span>
+      <span class="quota-pill ok">CENTRAL ${opt.regionCounts.CENTRAL} ✓</span>
+      <span class="quota-pill ok">SOUTH ${opt.regionCounts.SOUTH} ✓</span>
+      <span class="quota-pill">Value ${opt.totalValue}</span>
+    `;
+    window.CanopyOccupancyViz.renderOptimizerScatter($('optimizerCanvas'), opt);
+
     $('datasetCatalogGrid').innerHTML = (occ.datasetCatalog || [])
       .map(
         (ds) => `
@@ -443,8 +514,7 @@
         <div class="cat-role">${ds.role}</div>
         <div class="cat-fixes">${ds.fixes}</div>
         <div class="cat-cols">${ds.columns.join(' · ')}</div>
-      </div>
-    `
+      </div>`
       )
       .join('');
 
@@ -524,7 +594,6 @@
       stressed.acoustic.snrDb = Number((stressed.acoustic.snrDb - (noisePct / 100) * 18).toFixed(1));
       stressed.acoustic.bioSignalProb = Number(Math.max(0.08, stressed.acoustic.bioSignalProb - (noisePct / 100) * 0.65).toFixed(2));
     }
-
     if (dropVisual) stressed.visual = null;
     else if (stressed.visual && blurPct > 0) {
       stressed.visual.blurScore = Number(Math.max(0.15, stressed.visual.blurScore - (blurPct / 100) * 0.72).toFixed(2));
@@ -541,9 +610,135 @@
   }
 
   // =========================================================================
+  // LIVE FILE DROP / LIVE MIC CLASSIFICATION ENGINE
+  // =========================================================================
+  async function ingestLiveCapture({ title, acoustic, visual }) {
+    const res = await fetch('/api/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        observation: {
+          observationId: `LIVE-${String(appState.liveUploads.length + 1).padStart(3, '0')}`,
+          phase: 1,
+          title,
+          timestampUtc: new Date().toISOString(),
+          context: {
+            siteId: 'SITE-LIVE',
+            siteName: 'Live Field Capture',
+            lat: 11.4, lon: 76.7, elevationM: 2240,
+            habitatType: 'shola_montane', dielPhase: 'night', weather: 'live', tempC: 13.0,
+          },
+          acoustic: acoustic ? { ...acoustic, realSpectrogram: undefined, audioBuffer: undefined } : null,
+          visual: visual ? { ...visual, uploadedImgElement: undefined } : null,
+          umapCoords: [4.8, 3.4],
+        },
+        config: { oodThreshold: appState.oodThreshold },
+      }),
+    });
+    const evaluated = await res.json();
+    if (evaluated.acoustic && acoustic) {
+      evaluated.acoustic.realSpectrogram = acoustic.realSpectrogram;
+      evaluated.acoustic.audioBuffer = acoustic.audioBuffer;
+    }
+    if (evaluated.visual && visual) {
+      evaluated.visual.uploadedImgElement = visual.uploadedImgElement;
+    }
+
+    appState.liveUploads.unshift(evaluated);
+    appState.selectedObsId = evaluated.observationId;
+    appState.activeObsOverride = null;
+    resetChaosUi();
+    renderFilmstrip();
+    renderLabInspector();
+    showToast(`Live classified as ${shortStateLabel(evaluated.computed.decisionState)} (Priority ${evaluated.computed.scientificPriorityScore})`, 'toast-sky');
+  }
+
+  // =========================================================================
   // EVENT WIRING
   // =========================================================================
   document.querySelectorAll('.nav-tab').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+  $('btnJumpScanner').addEventListener('click', () => switchTab('lab'));
+
+  $('btnLiveStream').addEventListener('click', (e) => {
+    appState.liveFeedOn = !appState.liveFeedOn;
+    e.currentTarget.classList.toggle('active', appState.liveFeedOn);
+    showToast(appState.liveFeedOn ? 'Live station telemetry stream resumed' : 'Live telemetry stream paused');
+  });
+
+  // Interactive 30-Unit Mission Builder Buttons
+  $('btnToggleSiteInCart').addEventListener('click', () => {
+    const id = appState.selectedSiteId;
+    if (appState.missionCart.has(id)) {
+      appState.missionCart.delete(id);
+      showToast(`Removed ${id} from mission plan`);
+    } else {
+      appState.missionCart.add(id);
+      showToast(`Added ${id} to mission plan`, 'toast-sky');
+    }
+    renderMissionCartUI();
+  });
+
+  $('btnAutoOptimize').addEventListener('click', () => {
+    if (!appState.occData?.optimizer?.selectedSites) return;
+    appState.missionCart = new Set(appState.occData.optimizer.selectedSites.map((s) => s.siteId));
+    renderMissionCartUI();
+    showToast(`Exact DP selected ${appState.missionCart.size} optimal BLIND sites (${appState.occData.optimizer.totalCost}/${appState.budget} units)!`, 'toast-sky');
+  });
+
+  $('btnClearMission').addEventListener('click', () => {
+    appState.missionCart.clear();
+    renderMissionCartUI();
+    showToast('Mission cart cleared — click stations on the map to build your own plan!', 'toast-gold');
+  });
+
+  // Live Mac Microphone 60fps Recorder
+  $('btnLiveMic').addEventListener('click', async () => {
+    const btn = $('btnLiveMic');
+    if (window.CanopyLiveMic.isActive()) {
+      const acoustic = window.CanopyLiveMic.stopAndAnalyze();
+      btn.classList.remove('recording');
+      btn.textContent = '🎙️ Start Live Mic';
+      $('micLiveStatus').textContent = `Captured ${acoustic.clipId} · Peak ${acoustic.peakFreqKhz[0]}–${acoustic.peakFreqKhz[1]} kHz`;
+      $('specCardTitle').textContent = 'BIOACOUSTIC SPECTROGRAM & AUDIO';
+      await ingestLiveCapture({ title: `Live Mic Capture (${acoustic.peakFreqKhz[0]}–${acoustic.peakFreqKhz[1]} kHz)`, acoustic, visual: null });
+      return;
+    }
+
+    stopAudioUi();
+    const ok = await window.CanopyLiveMic.startMic($('spectrogramCanvas'), ({ peakKhz }) => {
+      $('micLiveStatus').textContent = `● LISTENING LIVE · Dominant frequency: ${peakKhz} kHz — whistle or speak, then click Stop & Classify`;
+    });
+    if (!ok) {
+      showToast('Microphone permission denied — allow mic access in Safari to record live.', 'toast-gold');
+      return;
+    }
+    btn.classList.add('recording');
+    btn.textContent = '■ Stop & Classify';
+    $('specCardTitle').textContent = '● LIVE MICROPHONE 60FPS FFT WATERFALL';
+  });
+
+  // Direct Drag-and-Drop / File Picker Scanner
+  async function handleDroppedFiles(files) {
+    let audioFile = null, imageFile = null;
+    for (const f of files) {
+      if (f.type.startsWith('audio/')) audioFile = f;
+      else if (f.type.startsWith('image/')) imageFile = f;
+    }
+    if (!audioFile && !imageFile) { showToast('Drop a .jpg/.png photo or .wav/.mp3 audio file.', 'toast-gold'); return; }
+    const acoustic = audioFile ? await window.CanopySpectrogram.analyzeUploadedAudio(audioFile) : null;
+    const visual = imageFile ? await window.CanopyVisual.analyzeUploadedImage(imageFile) : null;
+    await ingestLiveCapture({
+      title: `Live Upload (${[imageFile?.name, audioFile?.name].filter(Boolean).join(' + ')})`,
+      acoustic,
+      visual,
+    });
+  }
+
+  const dz = $('quickDropZone');
+  $('quickDropInput').addEventListener('change', (e) => handleDroppedFiles(e.target.files));
+  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+  dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('dragover'); handleDroppedFiles(e.dataTransfer.files); });
 
   // Observatory Map Controls
   $('btnMapNaive').addEventListener('click', () => {
@@ -576,10 +771,7 @@
     $('btnPlayTimeline').textContent = '■ Pause';
     let cur = 0;
     setWave(0);
-    appState.timelineTimer = setInterval(() => {
-      cur = (cur + 1) % 4;
-      setWave(cur);
-    }, 1150);
+    appState.timelineTimer = setInterval(() => { cur = (cur + 1) % 4; setWave(cur); }, 1150);
   });
 
   $('btnToggleRoute').addEventListener('click', (e) => {
@@ -602,7 +794,6 @@
     const hit = window.CanopyObservatoryMap.findStationAt(mapCanvas, e.clientX, e.clientY);
     if (hit) {
       loadStationDrawer(hit.station.siteId);
-      showToast(`Inspecting ${hit.station.siteId} (${hit.station.region} · ${hit.station.split})`);
     }
   });
 
@@ -627,7 +818,7 @@
   optCanvas.addEventListener('mouseleave', () => optTip.classList.add('hidden'));
   optCanvas.addEventListener('click', (e) => {
     const site = window.CanopyOccupancyViz.findSiteAt(optCanvas, e.clientX, e.clientY);
-    if (site) loadStationDrawer(site.siteId);
+    if (site) { switchTab('observatory'); loadStationDrawer(site.siteId); }
   });
 
   // Lab controls
@@ -646,18 +837,11 @@
     fetchAllData();
   });
 
-  // Guaranteed Safari Audio Play Button + Spectrogram Click
   const specCanvas = $('spectrogramCanvas');
   const triggerPlay = () => {
     const obs = getActiveObs();
-    if (!obs?.acoustic || obs.acoustic.missing) {
-      showToast('Audio sensor offline for this observation.', 'toast-gold');
-      return;
-    }
-    if (appState.isPlayingAudio) {
-      stopAudioUi();
-      return;
-    }
+    if (!obs?.acoustic || obs.acoustic.missing) { showToast('Audio offline for this capture.', 'toast-gold'); return; }
+    if (appState.isPlayingAudio) { stopAudioUi(); return; }
     appState.isPlayingAudio = true;
     $('audioEq')?.classList.add('playing');
     $('btnPlayAudio').textContent = '■ Stop';
@@ -677,7 +861,6 @@
   });
   specCanvas.addEventListener('mouseleave', () => $('specHoverBadge').classList.add('hidden'));
 
-  // Chaos Mixer continuous sliders & switches
   $('btnChaosAudio').addEventListener('click', () => { appState.chaos.dropAudio = !appState.chaos.dropAudio; applyChaosMixer(); });
   $('btnChaosVisual').addEventListener('click', () => { appState.chaos.dropVisual = !appState.chaos.dropVisual; applyChaosMixer(); });
   $('sliderNoiseMix').addEventListener('input', (e) => { appState.chaos.noisePct = parseInt(e.target.value, 10); applyChaosMixer(); });
@@ -731,46 +914,6 @@
 
   $('btnCopyJson').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('verdictJsonPre').textContent); showToast('Copied JSON verdict!'); } catch {}
-  });
-
-  // Upload Modal
-  $('btnOpenUpload').addEventListener('click', () => $('uploadModal').classList.remove('hidden'));
-  $('btnCloseUpload').addEventListener('click', () => $('uploadModal').classList.add('hidden'));
-  $('uploadModal').addEventListener('click', (e) => { if (e.target === $('uploadModal')) $('uploadModal').classList.add('hidden'); });
-  $('btnRunUploadInference').addEventListener('click', async () => {
-    const audioFile = $('uploadAudioInput').files[0];
-    const imageFile = $('uploadImageInput').files[0];
-    if (!audioFile && !imageFile) { showToast('Select an audio file or photo first.', 'toast-gold'); return; }
-    const acoustic = audioFile ? await window.CanopySpectrogram.analyzeUploadedAudio(audioFile) : null;
-    const visual = imageFile ? await window.CanopyVisual.analyzeUploadedImage(imageFile) : null;
-    const elev = parseInt($('uploadElev').value || '2250', 10);
-    const diel = $('uploadDiel').value || 'night';
-
-    const res = await fetch('/api/evaluate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        observation: {
-          observationId: `OBS-LIVE-${Math.floor(100 + Math.random() * 899)}`,
-          phase: 1,
-          title: `Live Upload (${[audioFile?.name, imageFile?.name].filter(Boolean).join(' + ')})`,
-          timestampUtc: new Date().toISOString(),
-          context: { siteId: 'SITE-LIVE', siteName: 'Field Upload', lat: 11.4, lon: 76.7, elevationM: elev, habitatType: elev >= 1900 ? 'shola_montane' : 'evergreen_canopy', dielPhase: diel, weather: 'field_live', tempC: 13.5 },
-          acoustic: acoustic ? { ...acoustic, realSpectrogram: undefined, audioBuffer: undefined } : null,
-          visual: visual ? { ...visual, uploadedImgElement: undefined } : null,
-          umapCoords: [4.5, 3.2],
-        },
-        config: { oodThreshold: appState.oodThreshold },
-      }),
-    });
-    const evaluated = await res.json();
-    if (evaluated.acoustic && acoustic) { evaluated.acoustic.realSpectrogram = acoustic.realSpectrogram; evaluated.acoustic.audioBuffer = acoustic.audioBuffer; }
-    if (evaluated.visual && visual) evaluated.visual.uploadedImgElement = visual.uploadedImgElement;
-    appState.activeObsOverride = evaluated;
-    $('uploadModal').classList.add('hidden');
-    switchTab('lab');
-    showToast(`Analyzed: ${shortStateLabel(evaluated.computed.decisionState)}`, 'toast-sky');
-    renderLabInspector();
   });
 
   fetchAllData();

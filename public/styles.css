@@ -99,6 +99,71 @@ body {
 }
 .btn-pine { background: var(--pine); color: #fff; }
 .btn-pine:hover { background: #123e2c; transform: translateY(-1px); }
+.btn-terracotta { background: var(--terracotta); color: #fff; }
+.btn-terracotta:hover { background: #a83a22; transform: translateY(-1px); }
+.btn-terracotta.recording { animation: recPulse 1s infinite; }
+@keyframes recPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(200,75,49,0.5); } 50% { box-shadow: 0 0 0 8px rgba(200,75,49,0); } }
+.btn-lg { padding: 10px 18px; font-size: 13px; border-radius: 9px; }
+
+.live-status-pill {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 6px 12px; border-radius: 99px;
+  background: var(--card-soft); border: 1px solid var(--line);
+  font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: var(--ink-3); cursor: pointer;
+}
+.live-status-pill.active {
+  background: var(--pine-bg); border-color: rgba(25,84,60,0.45); color: var(--pine);
+}
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.live-status-pill.active .live-dot { animation: pulseLive 1.5s infinite; }
+@keyframes pulseLive { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.35;transform:scale(0.75)} }
+
+.live-ticker-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ticker-badge {
+  font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
+  background: rgba(52,211,153,0.16); color: #6ee7b7; border: 1px solid rgba(52,211,153,0.4);
+  padding: 3px 9px; border-radius: 99px;
+}
+.ticker-msg { font-size: 12.5px; color: #dbe9e2; font-weight: 500; }
+
+/* INTERACTIVE EXPEDITION CART INSIDE DRAWER */
+.mission-cart-box {
+  background: #fff;
+  border: 1.5px solid var(--pine);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.mc-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+.mc-budget { font-family: var(--mono); font-weight: 800; color: var(--pine); font-size: 12px; }
+.mc-bar-track { height: 6px; border-radius: 99px; background: var(--card-soft); overflow: hidden; }
+.mc-bar-fill { height: 100%; background: var(--pine); border-radius: 99px; transition: width 0.25s ease; }
+.mc-quotas { display: flex; gap: 5px; flex-wrap: wrap; font-family: var(--mono); font-size: 10px; }
+.mc-q { padding: 2px 6px; border-radius: 5px; background: var(--card-soft); color: var(--ink-2); }
+.mc-q.ok { background: var(--pine-bg); color: var(--pine); font-weight: 700; }
+.mc-q.miss { background: var(--terracotta-bg); color: var(--terracotta); font-weight: 700; }
+.mc-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* LIVE CAPTURE STUDIO BAR */
+.live-capture-bar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+  background: var(--card); border: 1.5px solid var(--line-strong); border-radius: var(--radius);
+  padding: 12px 16px; margin-bottom: 14px; box-shadow: var(--shadow);
+}
+.capture-action-group { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mic-status { font-size: 12px; color: var(--ink-2); font-family: var(--mono); }
+.inline-dropzone {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 16px; border-radius: 9px;
+  border: 1.5px dashed var(--pine); background: var(--pine-bg);
+  color: var(--pine); font-size: 12px; font-weight: 700; cursor: pointer;
+  transition: all 0.16s ease;
+}
+.inline-dropzone:hover, .inline-dropzone.dragover { background: rgba(25,84,60,0.2); transform: translateY(-1px); }
+
+.sim-drawer-body { display: flex; flex-direction: column; gap: 9px; margin-top: 9px; padding-top: 8px; border-top: 1px dashed var(--line); }
 .btn-outline { background: #fff; color: var(--ink); border-color: var(--line-strong); }
 .btn-outline:hover { border-color: var(--pine); color: var(--pine); }
 .btn-xs { padding: 5px 10px; font-size: 11px; }

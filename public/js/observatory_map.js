@@ -19,6 +19,9 @@ window.CanopyObservatoryMap = (() => {
     splitFilter: 'ALL', // 'ALL' | 'BLIND' | 'CAL'
     selectedSiteId: null,
     hoveredSiteId: null,
+    missionCartIds: null, // Set of siteIds in active interactive mission cart
+    livePingSiteId: null,
+    livePingTime: 0,
   };
 
   function lerpColor(a, b, t) {
@@ -114,7 +117,7 @@ window.CanopyObservatoryMap = (() => {
 
     if (!occData?.stationMapData) return;
 
-    const selectedSet = new Set((occData.optimizer?.selectedSites || []).map((s) => s.siteId));
+    const selectedSet = stateRef.missionCartIds || new Set((occData.optimizer?.selectedSites || []).map((s) => s.siteId));
     const stations = occData.stationMapData;
 
     // 1. Draw Glowing 30-Unit Optimal Expedition Route connecting selected BLIND stations per region
@@ -155,6 +158,16 @@ window.CanopyObservatoryMap = (() => {
       const metricVal = mode === 'naive' ? wData.naiveOcc : wData.trueOcc;
       const isSelectedOpt = selectedSet.has(st.siteId);
       const isActive = st.siteId === selectedSiteId || st.siteId === hoveredSiteId;
+
+      // Live incoming telemetry ping burst!
+      if (stateRef.livePingSiteId === st.siteId && timeMs - stateRef.livePingTime < 2200) {
+        const p = (timeMs - stateRef.livePingTime) / 2200;
+        ctx.beginPath();
+        ctx.arc(px, py, 8 + p * 34, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(52, 211, 153, ${(1 - p) * 0.9})`;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+      }
 
       // Living acoustic radar ripple on optimal BLIND priority stations
       if (isSelectedOpt && showRoute) {

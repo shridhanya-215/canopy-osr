@@ -3,63 +3,63 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CanopyOSR · Western Ghats Living Biodiversity Observatory</title>
+  <title>CanopyOSR — Live Western Ghats Biodiversity Observatory</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,500&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <!-- SLEEK MUSEUM-GRADE TOP NAVIGATION -->
+  <!-- CLEAN LIVE PRODUCT NAVIGATION -->
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark">C</div>
       <div>
         <div class="brand-name">Canopy<span class="accent">OSR</span></div>
-        <div class="brand-sub">Western Ghats Living Observatory</div>
+        <div class="brand-sub">Western Ghats Biodiversity Observatory</div>
       </div>
     </div>
 
     <nav class="nav-tabs" role="tablist">
-      <button class="nav-tab active" data-tab="observatory">1. Living Observatory (120 Sites)</button>
-      <button class="nav-tab" data-tab="lab">2. Acoustic–Visual Lab</button>
-      <button class="nav-tab" data-tab="clusters">3. Unknown Discovery</button>
-      <button class="nav-tab" data-tab="research">4. Datasets &amp; Research</button>
+      <button class="nav-tab active" data-tab="observatory">Observatory</button>
+      <button class="nav-tab" data-tab="lab">Live Scanner</button>
+      <button class="nav-tab" data-tab="clusters">Species Discovery</button>
+      <button class="nav-tab" data-tab="research">Analytics &amp; Data</button>
     </nav>
 
     <div class="topbar-right">
-      <a class="btn btn-outline" href="/api/export/optimal-sites-csv?budget=30" download>↓ 30-Unit Plan</a>
-      <button id="btnOpenUpload" class="btn btn-pine">+ Test Own File</button>
+      <button id="btnLiveStream" class="live-status-pill active" title="Toggle live incoming sensor pings">
+        <span class="live-dot"></span> LIVE FEED
+      </button>
+      <button id="btnJumpScanner" class="btn btn-pine">🎙️ Scan Now</button>
     </div>
   </header>
 
-  <!-- MAIN CONTAINER -->
   <main class="main-wrap">
 
     <!-- ====================================================================
-         VIEW 1 (HOME): ANIMATED 120-STATION LIVING OBSERVATORY MAP
+         WORKSPACE 1: LIVE 120-STATION OBSERVATORY & EXPEDITION PLANNER
          ==================================================================== -->
     <section id="tab-observatory" class="tab-panel active">
       <div class="obs-stage-card">
-        <!-- FLOATING MAP COMMAND BAR -->
         <div class="map-toolbar">
           <div class="map-title-group">
-            <h1>Western Ghats 120-Station Living Observatory</h1>
-            <span class="map-tagline">Watch 58,637 detector records across W0 → W3 · Flip between raw sensor illusions &amp; bias-corrected ecological truth</span>
+            <div class="live-ticker-line">
+              <span class="ticker-badge">NETWORK ONLINE · 120 STATIONS</span>
+              <span id="liveTickerMsg" class="ticker-msg">Receiving multi-wave telemetry across NORTH, CENTRAL &amp; SOUTH…</span>
+            </div>
           </div>
 
           <div class="segmented-switch">
-            <button class="seg-btn" id="btnMapNaive">Raw Naive Sensors</button>
-            <button class="seg-btn active" id="btnMapTruth">✦ Bias-Corrected AI</button>
+            <button class="seg-btn" id="btnMapNaive">Raw Sensors</button>
+            <button class="seg-btn active" id="btnMapTruth">✦ AI Bias-Corrected</button>
           </div>
         </div>
 
-        <!-- FULL-BLEED ANIMATED MAP + LIVE SLIDE-OVER STATION INSPECTOR -->
         <div class="observatory-split">
           <div class="map-canvas-shell">
-            <canvas id="observatoryMapCanvas" width="940" height="480"></canvas>
+            <canvas id="observatoryMapCanvas" width="940" height="475"></canvas>
 
-            <!-- FLOATING BOTTOM WAVE TIMELINE SCRUBBER -->
             <div class="map-timeline-dock">
               <button id="btnPlayTimeline" class="tl-play-btn">▶ Play W0→W3</button>
               <div class="wave-pills" id="wavePills">
@@ -69,90 +69,83 @@
                 <button class="wave-btn active" data-wave="3">W3</button>
               </div>
               <div class="tl-divider"></div>
-              <button id="btnToggleRoute" class="tl-toggle active">✦ 30-Unit Optimal Route (21 Sites)</button>
+              <button id="btnToggleRoute" class="tl-toggle active">✦ Mission Route</button>
               <select id="mapSplitSelect" class="tl-select">
-                <option value="ALL">All 120 Sites</option>
-                <option value="BLIND">BLIND Only (60)</option>
-                <option value="CAL">CAL Only (60)</option>
+                <option value="ALL">All 120 Stations</option>
+                <option value="BLIND">Unlabelled BLIND (60)</option>
+                <option value="CAL">Calibrated CAL (60)</option>
               </select>
             </div>
           </div>
 
-          <!-- LIVE CLICKED-STATION INSPECTOR DRAWER -->
+          <!-- INTERACTIVE STATION INSPECTOR + LIVE 30-UNIT EXPEDITION CART -->
           <aside class="station-drawer">
+            <!-- INTERACTIVE MISSION CART HEADER -->
+            <div class="mission-cart-box">
+              <div class="mc-top">
+                <strong>Field Expedition Planner</strong>
+                <span class="mc-budget" id="mcBudgetText">30 / 30 units</span>
+              </div>
+              <div class="mc-bar-track"><div class="mc-bar-fill" id="mcBudgetFill" style="width:100%"></div></div>
+              <div class="mc-quotas" id="mcQuotaRow"></div>
+              <div class="mc-actions">
+                <button id="btnAutoOptimize" class="btn btn-pine btn-xs">✦ Auto-Optimize (DP)</button>
+                <button id="btnClearMission" class="btn btn-outline btn-xs">Clear</button>
+                <a id="btnDlOptSites" class="btn btn-outline btn-xs" href="/api/export/optimal-sites-csv?budget=30" download>↓ CSV</a>
+              </div>
+            </div>
+
+            <!-- CLICKED STATION LIVE DETAIL -->
             <div class="drawer-head">
               <div>
-                <div class="drawer-kicker" id="drawerSplitBadge">BLIND STATION · SELECTED FOR VERIFICATION</div>
+                <div class="drawer-kicker" id="drawerSplitBadge">BLIND STATION</div>
                 <h3 id="drawerSiteTitle">SITE-114 · NORTH</h3>
               </div>
-              <select id="quickSiteSelect" class="mini-select" title="Jump to any of 120 sites"></select>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <button id="btnToggleSiteInCart" class="btn btn-xs btn-outline">+ Add</button>
+                <select id="quickSiteSelect" class="mini-select" title="Jump to any of 120 sites"></select>
+              </div>
             </div>
 
             <div class="drawer-kpis" id="drawerKpis"></div>
-
-            <div class="drawer-table-title">10-Species Occupancy Trajectory (W0 → W3)</div>
             <div id="drawerMatrix" class="drawer-matrix-wrap"></div>
           </aside>
         </div>
       </div>
 
-      <!-- 3 REGIONAL DISCOVERY CARDS + SPECIES BUTTERFLY + 30-UNIT DP OPTIMIZER -->
+      <!-- 3 REGIONAL DISCOVERY CARDS -->
       <div class="region-tri-grid" id="regionCardsGrid" style="margin-top:16px;"></div>
-
-      <div class="radar-grid" style="margin-top:16px;">
-        <div class="paper-card">
-          <div class="card-head">
-            <div>
-              <h2>Which Species Are Truly Disappearing? (SP01–SP10)</h2>
-              <span class="subtle-hint">Thin gray = naive trend · Bold bar = bias-corrected true occupancy shift (W0 → W3)</span>
-            </div>
-          </div>
-          <div class="plot-box">
-            <canvas id="speciesDivCanvas" width="660" height="325"></canvas>
-          </div>
-        </div>
-
-        <div class="paper-card">
-          <div class="card-head">
-            <div>
-              <h2>Exact 30-Unit Field-Verification Optimizer</h2>
-              <span class="subtle-hint">Global Knapsack DP optimum across 60 BLIND sites (&ge;2 sites/region)</span>
-            </div>
-            <div class="budget-ctl">
-              <span class="subtle-hint">Budget</span>
-              <input type="range" id="budgetSlider" min="15" max="45" step="1" value="30" />
-              <strong id="budgetVal" class="mono-val">30</strong>
-            </div>
-          </div>
-          <div class="quota-strip" id="quotaStrip"></div>
-          <div class="plot-box" style="margin-top:10px;">
-            <canvas id="optimizerCanvas" width="520" height="235"></canvas>
-            <div id="optTooltip" class="floating-tooltip hidden"></div>
-          </div>
-          <div class="opt-actions">
-            <a id="btnDlOptSites" class="btn btn-pine btn-xs" href="/api/export/optimal-sites-csv?budget=30" download>↓ Optimal Sites CSV (21)</a>
-            <a class="btn btn-outline btn-xs" href="/api/export/blind-occupancy-csv" download>↓ All 2,400 BLIND Probabilities CSV</a>
-          </div>
-        </div>
-      </div>
     </section>
 
     <!-- ====================================================================
-         VIEW 2: ACOUSTIC–VISUAL LAB (12 UNIQUE SPECIMENS + LIVE CHAOS MIXER)
+         WORKSPACE 2: LIVE FIELD SCANNER (MIC + DRAG-DROP + 12 CAPTURES)
          ==================================================================== -->
     <section id="tab-lab" class="tab-panel">
-      <!-- HORIZONTAL PHOTOGRAPHIC FILMSTRIP (12 UNIQUE SPECIMENS, ZERO REPEATS!) -->
+
+      <!-- REAL-TIME LIVE CAPTURE BAR (MAC MIC + INSTANT DRAG-DROP) -->
+      <div class="live-capture-bar">
+        <div class="capture-action-group">
+          <button id="btnLiveMic" class="btn btn-terracotta btn-lg">🎙️ Start Live Mic</button>
+          <span id="micLiveStatus" class="mic-status">Record live sound from your microphone &amp; classify in real time</span>
+        </div>
+        <label id="quickDropZone" class="inline-dropzone">
+          <span>📷 Drop or Pick Any Wildlife Photo / Audio (.jpg, .png, .wav, .mp3)</span>
+          <input type="file" id="quickDropInput" accept="image/*,audio/*" multiple hidden />
+        </label>
+      </div>
+
+      <!-- HORIZONTAL PHOTOGRAPHIC FILMSTRIP (12 UNIQUE SPECIMENS + YOUR LIVE CAPTURES!) -->
       <div class="filmstrip-bar">
         <div class="filmstrip-head">
           <div class="filmstrip-filters" id="stateFilters">
-            <button class="chip-pill active" data-filter="ALL">All 12 Unique Captures</button>
-            <button class="chip-pill" data-filter="POTENTIALLY_UNFAMILIAR_BIOLOGICAL">Unfamiliar Bio (<span id="kpiUnfamiliar">3</span>)</button>
+            <button class="chip-pill active" data-filter="ALL">All Captures</button>
+            <button class="chip-pill" data-filter="POTENTIALLY_UNFAMILIAR_BIOLOGICAL">Unfamiliar (<span id="kpiUnfamiliar">3</span>)</button>
             <button class="chip-pill" data-filter="KNOWN_SPECIES">Known (<span id="kpiKnown">6</span>)</button>
             <button class="chip-pill" data-filter="AMBIGUOUS_LOW_CONFIDENCE">Conflict (<span id="kpiAmbiguous">1</span>)</button>
             <button class="chip-pill" data-filter="ENVIRONMENTAL_NOISE_ARTEFACT">Noise (<span id="kpiNoise">2</span>)</button>
           </div>
           <div class="slider-pill">
-            <span class="slider-lbl">Mahalanobis &tau;</span>
+            <span class="slider-lbl">Novelty Gate &tau;</span>
             <input type="range" id="oodSlider" min="3.2" max="9.0" step="0.2" value="5.6" />
             <strong id="oodValue" class="mono-val">5.6</strong>
           </div>
@@ -160,7 +153,7 @@
         <div class="filmstrip-scroll" id="specimenFilmstrip"></div>
       </div>
 
-      <!-- SELECTED SPECIMEN HERO & LIVE DUAL VIEWPORT -->
+      <!-- LIVE DUAL SENSOR WORKBENCH -->
       <div class="lab-stage">
         <div class="specimen-hero">
           <div>
@@ -185,10 +178,10 @@
         </div>
 
         <div class="viewport-grid">
-          <!-- ACOUSTIC SPECTROGRAM + GUARANTEED WORKING AUDIO -->
+          <!-- SPECTROGRAM + LIVE MIC WATERFALL + SAFARI AUDIO -->
           <div class="paper-card">
             <div class="vp-top">
-              <span class="vp-tag">BIOACOUSTIC SPECTROGRAM &amp; AUDIO</span>
+              <span class="vp-tag" id="specCardTitle">BIOACOUSTIC SPECTROGRAM &amp; AUDIO</span>
               <div class="vp-actions">
                 <div id="audioEq" class="eq-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
                 <button id="btnPlayAudio" class="vp-btn vp-btn-play">▶ Listen</button>
@@ -203,10 +196,10 @@
             <div class="vp-footer-pills" id="audioStats"></div>
           </div>
 
-          <!-- AUTHENTIC UNIQUE CAMERA-TRAP PHOTO -->
+          <!-- CAMERA-TRAP PHOTO -->
           <div class="paper-card">
             <div class="vp-top">
-              <span class="vp-tag">CAMERA-TRAP PHOTOGRAPH (UNIQUE CAPTURE)</span>
+              <span class="vp-tag">CAMERA-TRAP CAPTURE</span>
               <div class="vp-actions">
                 <button id="btnZoomPhoto" class="vp-btn">⤢ Zoom</button>
                 <button id="btnToggleBbox" class="vp-btn active">Boxes</button>
@@ -220,36 +213,35 @@
           </div>
         </div>
 
-        <!-- LIVE CONTINUOUS CHAOS & RESILIENCE MIXER -->
-        <div class="paper-card mixer-card">
-          <div class="mixer-head">
-            <span class="dock-label">INTERACTIVE LIVE FIELD DEGRADATION MIXER</span>
-            <div class="mixer-switches">
-              <button class="chaos-btn" id="btnChaosAudio">Cut Audio</button>
-              <button class="chaos-btn" id="btnChaosVisual">Cut Camera</button>
-              <button class="chaos-btn" id="btnResetStress">↺ Reset All</button>
-            </div>
-          </div>
-          <div class="mixer-sliders">
-            <label class="mix-slider-group">
-              <span>Monsoon Rain Noise Mix <strong id="lblNoisePct">0%</strong></span>
-              <input type="range" id="sliderNoiseMix" min="0" max="100" step="5" value="0" />
-            </label>
-            <label class="mix-slider-group">
-              <span>Lens Blur &amp; Foliage Occlusion <strong id="lblBlurPct">0%</strong></span>
-              <input type="range" id="sliderBlurMix" min="0" max="100" step="5" value="0" />
-            </label>
-          </div>
-        </div>
-
         <!-- FUSION + ACTION -->
         <div class="insight-grid">
           <div class="paper-card">
-            <div class="card-kicker">DEMPSTER–SHAFER MULTIMODAL FUSION</div>
+            <div class="card-kicker">MULTIMODAL EVIDENCE FUSION</div>
             <div id="fusionBreakdown"></div>
+
+            <!-- Tucked cleanly away: optional sensor failure simulator -->
+            <details class="clean-drawer" style="margin-top:10px;">
+              <summary>Simulate Sensor Failure or Storm Degradation</summary>
+              <div class="sim-drawer-body">
+                <div class="mixer-switches">
+                  <button class="chaos-btn" id="btnChaosAudio">Cut Audio</button>
+                  <button class="chaos-btn" id="btnChaosVisual">Cut Camera</button>
+                  <button class="chaos-btn" id="btnResetStress">↺ Reset</button>
+                </div>
+                <label class="mix-slider-group">
+                  <span>Rain Noise <strong id="lblNoisePct">0%</strong></span>
+                  <input type="range" id="sliderNoiseMix" min="0" max="100" step="5" value="0" />
+                </label>
+                <label class="mix-slider-group">
+                  <span>Lens Blur <strong id="lblBlurPct">0%</strong></span>
+                  <input type="range" id="sliderBlurMix" min="0" max="100" step="5" value="0" />
+                </label>
+              </div>
+            </details>
           </div>
+
           <div class="paper-card">
-            <div class="card-kicker">CALIBRATION &amp; FIELD ACTION</div>
+            <div class="card-kicker">CALIBRATION &amp; RECOMMENDED ACTION</div>
             <div class="gauge-row">
               <div class="gauge-pill"><span>Confidence</span><strong id="mConf">--</strong></div>
               <div class="gauge-pill"><span>OOD Dist</span><strong id="mOod">--</strong></div>
@@ -258,7 +250,7 @@
             </div>
             <div class="action-callout" id="fieldActionCallout">—</div>
             <details class="clean-drawer">
-              <summary>Inspect Reasoning Trace &amp; JSON Verdict</summary>
+              <summary>View Reasoning Trace &amp; JSON Export</summary>
               <div id="reasoningSteps" class="trace-list"></div>
               <div class="drawer-actions">
                 <button id="btnCopyJson" class="btn btn-xs btn-outline">Copy JSON</button>
@@ -272,15 +264,15 @@
     </section>
 
     <!-- ====================================================================
-         VIEW 3: UNKNOWN SPECIES DISCOVERY & LIVE PROTOTYPE ENROLLMENT
+         WORKSPACE 3: SPECIES DISCOVERY & LIVE PROTOTYPE ENROLLMENT
          ==================================================================== -->
     <section id="tab-clusters" class="tab-panel">
       <div class="discovery-layout">
         <div class="paper-card">
           <div class="card-head">
             <div>
-              <h2>Self-Supervised Latent Manifold (UMAP + HDBSCAN)</h2>
-              <span class="subtle-hint">Hover any dot · Click to open in Lab · Enroll any unknown cluster live with zero retraining</span>
+              <h2>Self-Supervised Species Manifold (UMAP + HDBSCAN)</h2>
+              <span class="subtle-hint">Click any point to open in Live Scanner · Enroll verified clusters into live taxonomy</span>
             </div>
             <div class="legend-inline">
               <span><i class="swatch" style="background:#1c573f"></i>Known</span>
@@ -308,10 +300,9 @@
     </section>
 
     <!-- ====================================================================
-         VIEW 4: CLEAR 6-CSV DATASETS & PEER-REVIEWED RESEARCH PROOF
+         WORKSPACE 4: ANALYTICS, BIAS CORRECTION & DATASET LINEAGE
          ==================================================================== -->
     <section id="tab-research" class="tab-panel">
-      <!-- TOP METRICS -->
       <div class="proof-kpis">
         <div class="proof-tile"><span class="tile-lbl">CAL 5-Fold AUROC</span><strong id="occAuroc" class="c-pine">--</strong></div>
         <div class="proof-tile"><span class="tile-lbl">CAL Accuracy</span><strong id="occAcc" class="c-teal">--</strong></div>
@@ -320,114 +311,79 @@
         <div class="proof-tile"><span class="tile-lbl">Forced-Class Errors</span><strong id="bViolations" class="c-pine">0</strong></div>
       </div>
 
-      <!-- CRYSTAL-CLEAR 6-CSV DATASET TRANSPARENCY CATALOG -->
+      <!-- SPECIES TRENDS + 30-UNIT OPTIMIZER FRONTIER -->
+      <div class="radar-grid" style="margin-bottom:16px;">
+        <div class="paper-card">
+          <div class="card-head">
+            <div>
+              <h2>Species Trends: Genuine Loss vs. Sampling Bias (SP01–SP10)</h2>
+              <span class="subtle-hint">Thin gray = naive trend · Bold bar = bias-corrected true occupancy shift</span>
+            </div>
+          </div>
+          <div class="plot-box"><canvas id="speciesDivCanvas" width="660" height="315"></canvas></div>
+        </div>
+
+        <div class="paper-card">
+          <div class="card-head">
+            <div>
+              <h2>30-Unit Field Verification Frontier</h2>
+              <span class="subtle-hint">Exact Knapsack DP optimum across 60 BLIND sites</span>
+            </div>
+            <div class="budget-ctl">
+              <span class="subtle-hint">Budget</span>
+              <input type="range" id="budgetSlider" min="15" max="45" step="1" value="30" />
+              <strong id="budgetVal" class="mono-val">30</strong>
+            </div>
+          </div>
+          <div class="quota-strip" id="quotaStrip"></div>
+          <div class="plot-box" style="margin-top:9px;">
+            <canvas id="optimizerCanvas" width="520" height="225"></canvas>
+            <div id="optTooltip" class="floating-tooltip hidden"></div>
+          </div>
+          <div class="opt-actions">
+            <a class="btn btn-outline btn-xs" href="/api/export/blind-occupancy-csv" download>↓ Export All 2,400 BLIND Probabilities CSV</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6-CSV DATASET LINEAGE -->
       <div class="paper-card" style="margin-bottom:16px;">
         <div class="card-head">
           <div>
-            <h2>Official Multi-Source Dataset Lineage &amp; Automated Cleaning Audit</h2>
-            <span class="subtle-hint">Every single file processed 100% offline in &lt;300ms · Strict CAL (60 sites) vs. BLIND (60 sites) isolation</span>
+            <h2>Multi-Source Dataset Lineage &amp; Offline Cleaning Audit</h2>
+            <span class="subtle-hint">All 6 official CSV tables processed offline in &lt;300ms · Strict CAL (60) vs BLIND (60) isolation</span>
           </div>
         </div>
         <div id="datasetCatalogGrid" class="catalog-grid"></div>
       </div>
 
-      <!-- CALIBRATION CURVE + OPEN-SET ROC -->
+      <!-- CALIBRATION + ROC -->
       <div class="radar-grid">
         <div class="paper-card">
-          <div class="card-head">
-            <div>
-              <h2>10-Bin Reliability Calibration Curve (5-Fold CAL)</h2>
-              <span class="subtle-hint">Predicted occupancy probability vs. actual observed frequency</span>
-            </div>
-          </div>
-          <div class="plot-box"><canvas id="calibCanvas" width="560" height="270"></canvas></div>
+          <div class="card-head"><h2>10-Bin Probability Calibration (5-Fold CAL)</h2></div>
+          <div class="plot-box"><canvas id="calibCanvas" width="560" height="260"></canvas></div>
         </div>
-
         <div class="paper-card">
-          <div class="card-head">
-            <div>
-              <h2>Open-Set Novelty ROC Curve &amp; Sensor Ablation</h2>
-              <span class="subtle-hint">Known vs. Unfamiliar separation across Mahalanobis &tau;</span>
-            </div>
-          </div>
-          <div class="plot-box"><canvas id="rocCanvas" width="560" height="270"></canvas></div>
+          <div class="card-head"><h2>Open-Set Novelty ROC Curve</h2></div>
+          <div class="plot-box"><canvas id="rocCanvas" width="560" height="260"></canvas></div>
         </div>
       </div>
 
-      <div class="radar-grid" style="margin-top:16px;">
-        <div class="paper-card">
-          <div class="card-head"><h2>Sensor Ablation Benchmark</h2></div>
-          <div class="plot-box"><canvas id="ablationCanvas" width="560" height="250"></canvas></div>
-        </div>
-        <div class="paper-card">
-          <div class="card-head"><h2>4&times;4 Open-Set Confusion Matrix</h2></div>
+      <details class="clean-drawer paper-card" style="margin-top:16px;">
+        <summary>View Peer-Reviewed Foundations, Ablation Study &amp; 4×4 Confusion Matrix</summary>
+        <div class="radar-grid" style="margin-top:12px;">
+          <div class="plot-box"><canvas id="ablationCanvas" width="560" height="240"></canvas></div>
           <div id="confusionMatrixWrap" class="table-wrap"></div>
         </div>
-      </div>
-
-      <!-- PEER-REVIEWED FOUNDATIONS -->
-      <div class="paper-card" style="margin-top:16px;">
-        <div class="card-head">
-          <div>
-            <h2>Peer-Reviewed Scientific Methodology</h2>
-            <span class="subtle-hint">Every statistical estimator and decision boundary traces directly to published literature</span>
-          </div>
+        <div class="citation-grid" style="margin-top:14px;">
+          <div class="cite-card"><span class="cite-tag">ECOLOGY · 2003</span><h4>MacKenzie et al. — Dynamic Occupancy HMM</h4><p>Separates true site occupancy (&psi;) from imperfect detection across survey waves.</p></div>
+          <div class="cite-card"><span class="cite-tag">BIOSTATISTICS · 2006</span><h4>Royle &amp; Link — False-Positive Occupancy</h4><p>Calibrates Firmware F2 false-positive inflation (8.8% vs 3.9% FPR).</p></div>
+          <div class="cite-card"><span class="cite-tag">NEURIPS · 2018 &amp; 2020</span><h4>Lee et al. &amp; Liu et al. — OOD Abstention</h4><p>Mahalanobis distance + free-energy scoring prevent forced classification.</p></div>
         </div>
-        <div class="citation-grid">
-          <div class="cite-card">
-            <span class="cite-tag">ECOLOGY · 2003</span>
-            <h4>MacKenzie et al. — Dynamic Occupancy HMM</h4>
-            <p>Models latent site occupancy (&psi;) across waves via persistence (&phi;) &amp; colonization (&gamma;), separating real local extinction from non-detection.</p>
-          </div>
-          <div class="cite-card">
-            <span class="cite-tag">BIOSTATISTICS · 2006</span>
-            <h4>Royle &amp; Link — False-Positive Occupancy</h4>
-            <p>Explicitly calibrates Firmware F2 false-positive inflation (8.8% vs 3.9% FPR on F1) so detector updates never mimic biodiversity booms.</p>
-          </div>
-          <div class="cite-card">
-            <span class="cite-tag">NEURIPS · 2018 &amp; 2020</span>
-            <h4>Lee et al. (Mahalanobis) &amp; Liu et al. (Energy OOD)</h4>
-            <p>Class-conditional Mahalanobis distance + free-energy scoring prevent forced closed-set classification of unfamiliar forest organisms.</p>
-          </div>
-          <div class="cite-card">
-            <span class="cite-tag">FUSION · 1976</span>
-            <h4>Dempster–Shafer Belief Fusion</h4>
-            <p>Quantifies inter-modality conflict mass K and gracefully marginalizes missing acoustic or camera-trap channels without hallucination.</p>
-          </div>
-          <div class="cite-card">
-            <span class="cite-tag">CLUSTERING · 2013</span>
-            <h4>Campello et al. — HDBSCAN + Prototype Learning</h4>
-            <p>Isolates recurring bio-verified unknown clusters and supports live (&mu;, &Sigma;) prototype enrollment without backbone retraining.</p>
-          </div>
-          <div class="cite-card">
-            <span class="cite-tag">OPTIMIZATION · EXACT DP</span>
-            <h4>Multi-Region Constrained Knapsack DP</h4>
-            <p>Globally maximizes conservation-weighted Shannon uncertainty + local loss risk under strict 30-unit budget and &ge;2 sites/region constraints.</p>
-          </div>
-        </div>
-      </div>
+      </details>
     </section>
 
   </main>
-
-  <!-- UPLOAD MODAL -->
-  <div id="uploadModal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h3>Live Multimodal File Inference</h3>
-        <button id="btnCloseUpload" class="icon-btn">&times;</button>
-      </div>
-      <div class="upload-fields">
-        <label class="drop-zone"><span>Audio Recording (.wav / .mp3)</span><input type="file" id="uploadAudioInput" accept="audio/*" /></label>
-        <label class="drop-zone"><span>Camera-Trap Photograph (.jpg / .png)</span><input type="file" id="uploadImageInput" accept="image/*" /></label>
-        <div class="upload-row-2">
-          <label>Elevation (m)<input type="number" id="uploadElev" value="2250" min="200" max="2700" /></label>
-          <label>Diel Phase<select id="uploadDiel"><option value="night">Night</option><option value="dawn">Dawn</option><option value="day">Day</option><option value="dusk">Dusk</option></select></label>
-        </div>
-        <button id="btnRunUploadInference" class="btn btn-pine btn-full">Run Live OSR Inference</button>
-      </div>
-    </div>
-  </div>
 
   <!-- FULLSCREEN PHOTO LIGHTBOX -->
   <div id="photoLightbox" class="modal-backdrop hidden">
@@ -444,6 +400,7 @@
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script src="/js/observatory_map.js"></script>
+  <script src="/js/live_scanner.js"></script>
   <script src="/js/spectrogram.js"></script>
   <script src="/js/visual_inspector.js"></script>
   <script src="/js/cluster_viz.js"></script>
