@@ -991,6 +991,106 @@ function buildOccupancyEngine() {
     };
   }
 
+  // Per-site W0..W3 trajectory for all 120 real stations (powers the Animated Living Observatory Map!)
+  const stationMapData = allSiteIds.map((id, idx) => {
+    const st = sites[id];
+    const regBandY = st.region === 'NORTH' ? 0.18 : st.region === 'CENTRAL' ? 0.50 : 0.82;
+    // Deterministic seeded spatial coordinates within region band
+    let h = id.split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 17);
+    const rx = ((h % 1000) / 1000);
+    h = (h * 48271) % 2147483647;
+    const ry = ((h % 1000) / 1000);
+    const xNorm = 0.08 + rx * 0.84;
+    const yNorm = regBandY + (ry - 0.5) * 0.22;
+
+    const waveStats = WAVES.map((w) => {
+      let sP = 0, sN = 0, sU = 0;
+      for (const sp of speciesList) {
+        const p = allPreds.get(`${id}|${sp}|${w}`);
+        sP += p.prob; sN += p.naiveAny; sU += p.uncertainty;
+      }
+      const sSurvs = [...surveys.values()].filter((sv) => sv.siteId === id && sv.wave === w);
+      const outages = sSurvs.filter((sv) => sv.outage).length;
+      const f2Pct = Math.round((100 * sSurvs.filter((sv) => sv.firmware === 'F2').length) / Math.max(1, sSurvs.length));
+      const canopy = habs.get(`${id}|${w}`)[0];
+      return {
+        wave: w,
+        trueOcc: Number((sP / speciesList.length).toFixed(3)),
+        naiveOcc: Number((sN / speciesList.length).toFixed(3)),
+        uncertainty: Number((sU / speciesList.length).toFixed(3)),
+        outages,
+        f2Pct,
+        canopy: Number(canopy.toFixed(3)),
+      };
+    });
+
+    const bp = blindSiteProfiles.find((b) => b.siteId === id);
+    return {
+      siteId: id,
+      region: st.region,
+      split: st.split,
+      elevationM: st.elevationM,
+      auditCost: st.auditCost,
+      xNorm: Number(xNorm.toFixed(4)),
+      yNorm: Number(yNorm.toFixed(4)),
+      verificationValue: bp ? bp.verificationValue : null,
+      deltaTrue: Number((waveStats[3].trueOcc - waveStats[0].trueOcc).toFixed(3)),
+      deltaNaive: Number((waveStats[3].naiveOcc - waveStats[0].naiveOcc).toFixed(3)),
+      waves: waveStats,
+    };
+  });
+
+  const datasetCatalog = [
+    {
+      file: 'detector_outputs.csv',
+      rawRows: audit.rawDetectorRows,
+      cleanRows: audit.uniqueDetections,
+      columns: ['survey_id', 'species_id', 'reported_detection', 'model_score', 'event_count'],
+      fixes: `${audit.detectorDuplicatesRemoved} duplicates dropped · ${audit.percentScoresNormalized} % strings & ${audit.boolStringsNormalized} booleans normalized · out-of-range scores repaired`,
+      role: 'Primary multi-species bioacoustic & camera-trap detector outputs',
+    },
+    {
+      file: 'surveys.csv',
+      rawRows: audit.rawSurveyRows,
+      cleanRows: audit.uniqueSurveys,
+      columns: ['survey_id', 'site_id', 'wave', 'modality', 'active_minutes', 'noise_index', 'obstruction_index', 'firmware'],
+      fixes: `${audit.surveyDuplicatesRemoved} duplicates dropped · ${audit.zeroActiveOutagesIsolated} zero-minute outages isolated · casing/whitespace canonicalized`,
+      role: 'Effort, sensor reliability, weather noise & Firmware F1/F2 covariates',
+    },
+    {
+      file: 'habitat_by_wave.csv',
+      rawRows: audit.rawHabitatRows,
+      cleanRows: 480,
+      columns: ['site_id', 'wave', 'canopy_fraction', 'fragmentation', 'disturbance_index', 'water_availability'],
+      fixes: `${audit.habitatDuplicatesRemoved} duplicates merged · out-of-range [-0.25, 1.27] & NULLs imputed via site trajectory`,
+      role: 'Dynamic wave-by-wave habitat degradation & canopy loss covariates',
+    },
+    {
+      file: 'sites.csv',
+      rawRows: 120,
+      cleanRows: 120,
+      columns: ['site_id', 'region', 'elevation_m', 'initial_canopy', 'initial_isolation', 'audit_cost'],
+      fixes: '120 sites across NORTH (40), CENTRAL (40), SOUTH (40) · audit costs 1–5 units',
+      role: 'Spatial station metadata & 30-unit verification budget costs',
+    },
+    {
+      file: 'species.csv',
+      rawRows: 10,
+      cleanRows: 10,
+      columns: ['species_id', 'guild', 'audio_suitability', 'camera_suitability', 'conservation_weight'],
+      fixes: '10 species across 5 ecological guilds · conservation weights 1–4',
+      role: 'Modality suitability priors & conservation priority weights',
+    },
+    {
+      file: 'reference_occupancy.csv',
+      rawRows: 2400,
+      cleanRows: 2400,
+      columns: ['site_id', 'species_id', 'wave', 'occupied'],
+      fixes: 'Strictly isolated to 60 CAL sites (20/region) for 5-fold CV; 60 BLIND sites remain unlabelled',
+      role: 'Labelled CAL development & out-of-sample calibration benchmark',
+    },
+  ];
+
   return {
     summary: {
       totalSites: allSiteIds.length,
@@ -999,6 +1099,8 @@ function buildOccupancyEngine() {
       speciesCount: speciesList.length,
       waves: WAVES,
       audit,
+      datasetCatalog,
+      stationMapData,
       firmwareStats,
       cvMetrics: {
         folds: 5,

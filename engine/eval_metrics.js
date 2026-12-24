@@ -32,13 +32,13 @@ function getGroundTruthState(obs, enrolledClusterLabels = new Set()) {
   }
 
   const id = obs.observationId;
-  if (['OBS-2026-006', 'OBS-2026-007', 'OBS-2026-008', 'OBS-2026-009', 'OBS-2026-010', 'OBS-P2-101', 'OBS-P2-102', 'OBS-P2-104'].includes(id)) {
+  if (['OBS-001', 'OBS-002', 'OBS-003'].includes(id)) {
     return DecisionState.POTENTIALLY_UNFAMILIAR_BIOLOGICAL;
   }
-  if (['OBS-2026-013', 'OBS-2026-014', 'OBS-2026-015', 'OBS-P2-103'].includes(id)) {
+  if (['OBS-011', 'OBS-012'].includes(id)) {
     return DecisionState.ENVIRONMENTAL_NOISE_ARTEFACT;
   }
-  if (['OBS-2026-011', 'OBS-2026-016'].includes(id)) {
+  if (['OBS-004'].includes(id)) {
     return DecisionState.AMBIGUOUS_LOW_CONFIDENCE;
   }
   return DecisionState.KNOWN_SPECIES;
