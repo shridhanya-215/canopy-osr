@@ -346,5 +346,41 @@ window.CanopySpectrogram = (() => {
     };
   }
 
-  return { renderSpectrogram, playSignal, stopPlayback, analyzeUploadedAudio };
+  /**
+   * Sync glowing playhead cleanly to a live HTML5 <audio> element!
+   */
+  function syncPlayheadToAudio(canvas, audioEl) {
+    if (!canvas || !cachedCanvasImage || !audioEl) return;
+    if (sweepAnimId) cancelAnimationFrame(sweepAnimId);
+    const ctx = canvas.getContext('2d');
+    const padL = 44, padR = 14, padT = 14, padB = 26;
+    const plotW = canvas.width - padL - padR;
+    const plotH = canvas.height - padT - padB;
+
+    function frame() {
+      if (audioEl.paused || audioEl.ended) {
+        ctx.putImageData(cachedCanvasImage, 0, 0);
+        sweepAnimId = null;
+        return;
+      }
+      const dur = audioEl.duration || 3.2;
+      const p = Math.max(0, Math.min(1, audioEl.currentTime / dur));
+      ctx.putImageData(cachedCanvasImage, 0, 0);
+      const x = padL + p * plotW;
+      ctx.save();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.4;
+      ctx.shadowColor = '#fde047';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.moveTo(x, padT);
+      ctx.lineTo(x, padT + plotH);
+      ctx.stroke();
+      ctx.restore();
+      sweepAnimId = requestAnimationFrame(frame);
+    }
+    sweepAnimId = requestAnimationFrame(frame);
+  }
+
+  return { renderSpectrogram, playSignal, stopPlayback, syncPlayheadToAudio, analyzeUploadedAudio };
 })();

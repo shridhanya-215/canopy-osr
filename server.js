@@ -35,6 +35,7 @@ const MIME_TYPES = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
   '.mp3': 'audio/mpeg',
   '.ico': 'image/x-icon',
 };

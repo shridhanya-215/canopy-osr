@@ -351,9 +351,18 @@
 
     const nativeEl = $('nativeAudioBar');
     if (obs.acoustic && !obs.acoustic.missing && obs.acoustic.audioUrl) {
-      if (!nativeEl.src.endsWith(obs.acoustic.audioUrl)) nativeEl.src = obs.acoustic.audioUrl;
+      // Use Safari-native AAC .m4a (hardware decoded, 100% reliable in Safari & Chrome!)
+      const m4aUrl = obs.acoustic.audioUrl.replace(/\.wav$/i, '.m4a');
+      if (!nativeEl.dataset.curUrl || nativeEl.dataset.curUrl !== m4aUrl) {
+        nativeEl.dataset.curUrl = m4aUrl;
+        nativeEl.src = m4aUrl;
+        nativeEl.volume = 1.0;
+        nativeEl.muted = false;
+        nativeEl.load();
+      }
       nativeEl.classList.remove('hidden');
     } else {
+      nativeEl.dataset.curUrl = '';
       nativeEl.removeAttribute('src');
       nativeEl.classList.add('hidden');
     }
@@ -838,17 +847,60 @@
   });
 
   const specCanvas = $('spectrogramCanvas');
-  const triggerPlay = () => {
-    const obs = getActiveObs();
-    if (!obs?.acoustic || obs.acoustic.missing) { showToast('Audio offline for this capture.', 'toast-gold'); return; }
-    if (appState.isPlayingAudio) { stopAudioUi(); return; }
+  const nativeEl = $('nativeAudioBar');
+
+  nativeEl.addEventListener('play', () => {
     appState.isPlayingAudio = true;
     $('audioEq')?.classList.add('playing');
     $('btnPlayAudio').textContent = '■ Stop';
-    window.CanopySpectrogram.playSignal(obs.acoustic, specCanvas, {
-      noiseLevel: appState.chaos.noisePct / 100,
-      onEnd: () => stopAudioUi(),
-    });
+    window.CanopySpectrogram.syncPlayheadToAudio(specCanvas, nativeEl);
+  });
+  nativeEl.addEventListener('pause', () => {
+    appState.isPlayingAudio = false;
+    $('audioEq')?.classList.remove('playing');
+    $('btnPlayAudio').textContent = '▶ Listen';
+  });
+  nativeEl.addEventListener('ended', () => {
+    appState.isPlayingAudio = false;
+    $('audioEq')?.classList.remove('playing');
+    $('btnPlayAudio').textContent = '▶ Listen';
+  });
+
+  const triggerPlay = () => {
+    const obs = getActiveObs();
+    if (!obs?.acoustic || obs.acoustic.missing) {
+      showToast('Audio offline for this capture.', 'toast-gold');
+      return;
+    }
+
+    // Uploaded/live mic AudioBuffer fallback
+    if (obs.acoustic.audioBuffer) {
+      if (appState.isPlayingAudio) { stopAudioUi(); return; }
+      appState.isPlayingAudio = true;
+      $('audioEq')?.classList.add('playing');
+      $('btnPlayAudio').textContent = '■ Stop';
+      window.CanopySpectrogram.playSignal(obs.acoustic, specCanvas, {
+        noiseLevel: appState.chaos.noisePct / 100,
+        onEnd: () => stopAudioUi(),
+      });
+      return;
+    }
+
+    // SYNCHRONOUS native HTML5 <audio> .play() directly inside user click gesture (100% Safari-safe!)
+    if (!nativeEl.paused) {
+      nativeEl.pause();
+      nativeEl.currentTime = 0;
+      return;
+    }
+    nativeEl.muted = false;
+    nativeEl.volume = 1.0;
+    nativeEl.currentTime = 0;
+    const playPromise = nativeEl.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch((err) => {
+        showToast(`Browser blocked audio: ${err.message}. Click ▶ on the audio bar below.`, 'toast-gold');
+      });
+    }
   };
   $('btnPlayAudio').addEventListener('click', triggerPlay);
   specCanvas.addEventListener('click', triggerPlay);

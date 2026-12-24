@@ -200,11 +200,11 @@ const PHASE_1_OBSERVATIONS = [
     umapCoords: [-4.1, 3.7],
   },
 
-  // 7. KNOWN ENDANGERED: NILGIRI TAHR RIDGE HERD (VISUAL-ONLY RESILIENCE)
+  // 7. KNOWN ENDANGERED: NILGIRI TAHR RIDGE HERD
   {
     observationId: 'OBS-007',
     phase: 1,
-    title: 'Nilgiri Tahr Escarpment Herd (Camera-Only Mode)',
+    title: 'Nilgiri Tahr Escarpment Herd & Ridge Alarm Snort',
     timestampUtc: '2026-12-20T09:50:12+05:30',
     context: {
       siteId: 'SITE-MUKUR-02',
@@ -212,11 +212,18 @@ const PHASE_1_OBSERVATIONS = [
       lat: 11.2785, lon: 76.5324, elevationM: 2290,
       habitatType: 'montane_grassland', dielPhase: 'day', weather: 'windy_clear', tempC: 14.8,
     },
-    acoustic: null,
+    acoustic: {
+      clipId: 'AUD-007.wav', audioUrl: '/assets/audio/tahr_ridge.wav',
+      snrDb: 11.2, bioSignalProb: 0.78, overlappingSourcesCount: 1, peakFreqKhz: [0.5, 1.9],
+      callPattern: 'alarm_snort',
+      spectralSummary: 'Distinctive broadband nasal alarm snort (0.5–1.9 kHz) over high-altitude ridge breeze.',
+      embedding: [0.22, 0.30, 0.18, 0.94], mahalanobisDist: 0.85,
+      topKKnown: { sp_nilgiri_tahr: 0.89, sp_indian_leopard: 0.07, sp_lion_tailed_macaque: 0.04 },
+    },
     visual: {
       imageId: 'CAM-007.jpg', assetUrl: '/assets/cameras/nilgiri_tahr.jpg',
       blurScore: 0.92, occlusionRatio: 0.08, animalDetectionsCount: 2, lighting: 'daylight',
-      visualNotes: 'Saddleback adult male and female Nilgiritragus hylocrius on steep Mukurthi cliff; AudioMoth offline.',
+      visualNotes: 'Saddleback adult male and female Nilgiritragus hylocrius standing on steep Mukurthi cliff escarpment.',
       embedding: [0.23, 0.31, 0.19, 0.93], mahalanobisDist: 0.78,
       bboxes: [
         { x: 0.22, y: 0.26, w: 0.32, h: 0.44, label: 'N. hylocrius #1', conf: 0.96 },
